@@ -1,4 +1,4 @@
-.PHONY: help uv install download-data lint format test score
+.PHONY: help uv install download-data lint format test score eda
 export PATH := $(HOME)/.local/bin:$(PATH)
 COMPETITION ?= hackapertus-artificialy
 GROUND_TRUTHS ?= data/train.csv
@@ -30,3 +30,6 @@ test: # run the tests of utils/, and yours if you add them to tests/
 
 score: # score your train PREDICTIONS, against train's GROUND_TRUTHS; ONLY_SUBMITTED=true leaves out the invoices you did not predict
 	uv run python -m utils.score "$(PREDICTIONS)" "$(GROUND_TRUTHS)" $(if $(filter true,$(ONLY_SUBMITTED)),--only-submitted)
+
+eda: # run the data analysis scripts (Part 3 playbook) and write docs/da/
+	uv run python -m analysis.05_rulebook
