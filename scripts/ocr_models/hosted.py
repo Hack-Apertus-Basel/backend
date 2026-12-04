@@ -4,7 +4,7 @@
 # ///
 """Read invoice pages with a vision model hosted by Hugging Face Inference Providers; write the common JSON.
 
-    HF_TOKEN=hf_... uv run scripts/ocr_models/hosted.py <model[:provider]> <split> [--limit N] [--ids a,b] [--workers 4]
+    HF_TOKEN=hf_... uv run scripts/ocr_models/hosted.py <model[:provider]> <split> [--limit N] [--ids a,b] [--workers 4] [--kind photo]
     e.g. Qwen/Qwen3-VL-8B-Instruct:parasail   google/gemma-4-26B-A4B-it   Qwen/Qwen3.6-35B-A3B
 
 Output per invoice: data/derived/ocr/<model-slug>/<split>/<id>.json = {"id","engine","pages":[{"text","size"}]},
@@ -23,6 +23,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import pypdfium2 as pdfium
+from kind import kind
 from openai import OpenAI
 
 BASE = os.environ.get("HF_ROUTER", "https://router.huggingface.co/v1")
@@ -79,6 +80,8 @@ def main() -> None:
     pdfs = sorted(glob.glob(f"data/{split}/*.pdf"))
     if only:
         pdfs = [p for p in pdfs if os.path.basename(p)[:-4] in only.split(",")]
+    if opt("--kind"):
+        pdfs = [p for p in pdfs if kind(p) == opt("--kind")]
     pdfs = [p for p in pdfs if not os.path.exists(f"{out}/{os.path.basename(p)[:-4]}.json")]
     if limit:
         pdfs = pdfs[:limit]

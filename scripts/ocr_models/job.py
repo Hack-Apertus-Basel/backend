@@ -4,7 +4,7 @@
 # ///
 """Run ONE vision OCR model over invoice pages on a Hugging Face GPU; write the same JSON for every model.
 
-    <model> <split> <shard> <n_shards> [--limit N] [--ids a,b,c]
+    <model> <split> <shard> <n_shards> [--limit N] [--ids a,b,c] [--kind photo|scan|digital]
 
 Output per invoice (dataset repo, ocr/<model-slug>/<split>/<id>.json):
     {"id", "engine": <model id>, "pages": [{"text": <transcription>, "size": [w, h]}]}
@@ -25,6 +25,7 @@ import time
 import pypdfium2 as pdfium
 import torch
 from huggingface_hub import HfApi, snapshot_download
+from kind import kind
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
 REPO = os.environ.get("OCR_REPO", "reazulislam/elsinore-invoices-private")
@@ -68,6 +69,11 @@ os.makedirs(out_dir, exist_ok=True)
 pdfs = sorted(glob.glob(PDF_GLOB))[shard::n_shards]
 if only:
     pdfs = [p for p in pdfs if os.path.basename(p)[:-4] in only]
+if (
+    "--kind" in sys.argv
+):  # photo | scan | digital: e.g. a phone-photo specialist only on the WhatsApp images
+    want = sys.argv[sys.argv.index("--kind") + 1]
+    pdfs = [p for p in pdfs if kind(p) == want]
 pdfs = [p for p in pdfs if os.path.basename(p)[:-4] not in done]
 if limit:
     pdfs = pdfs[:limit]
