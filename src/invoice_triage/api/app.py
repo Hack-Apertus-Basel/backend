@@ -180,7 +180,8 @@ def get_invoice(invoice_id: str, request: Request) -> dict:
     path = _audit_path(invoice_id)
     if path is None:
         raise HTTPException(404, "unknown invoice")
-    return _result(json.loads(path.read_text(encoding="utf-8")), request)
+    audit = json.loads(path.read_text(encoding="utf-8"))
+    return {**_result(audit, request), "category": _book().invoice_category(audit)}
 
 
 @lru_cache(maxsize=64)
@@ -274,3 +275,130 @@ def review(invoice_id: str, body: Review) -> Response:
             + "\n"
         )
     return Response(status_code=204)
+
+
+# ---------------- Suppliers, Zefix and bill categories ----------------
+from invoice_triage.enrich.address_book import EDITABLE, AddressBook, append_change
+from invoice_triage.enrich.categories import NAMES as CATEGORY_NAMES
+from invoice_triage.enrich.zefix import Zefix
+
+
+def _book() -> AddressBook:
+    return AddressBook(DATA, OUT, SPLITS)
+
+
+def _zefix() -> Zefix:
+    return Zefix(OUT / "zefix_cache.json")
+
+
+def _vendor(vendor_id: str) -> tuple[AddressBook, dict]:
+    book = _book()
+    built = book.build()
+    for e in built["vendors"]:
+        if e["id"] == vendor_id:
+            return book, e
+    raise HTTPException(404, "unknown vendor")
+
+
+@app.get("/vendors")
+def list_vendors() -> dict:
+    """The address book: every supplier from the records and from the invoices read."""
+    book = _book()
+    built = book.build()
+    return {
+        "vendors": [book.summary(e) for e in built["vendors"]],
+        "duplicates": built["duplicates"],
+        "period": built["period"],
+        "zefix_configured": _zefix().configured,
+    }
+
+
+@app.get("/vendors/{vendor_id}")
+def get_vendor(vendor_id: str) -> dict:
+    book, e = _vendor(vendor_id)
+    return book.detail(e)
+
+
+@app.get("/vendors/{vendor_id}/zefix")
+def vendor_zefix(vendor_id: str, refresh: bool = False) -> dict:
+    _, e = _vendor(vendor_id)
+    return _zefix().check(e.get("name"), e.get("uid"), refresh)
+
+
+class Change(BaseModel):
+    field: str
+    value: str | None
+    by: str | None = None
+    note: str | None = None
+
+
+@app.post("/vendors/{vendor_id}/changes")
+def change_vendor(vendor_id: str, body: Change) -> dict:
+    """Record a change to a supplier. The ERP records are not touched; changes are logged."""
+    _, e = _vendor(vendor_id)
+    if body.field not in EDITABLE:
+        raise HTTPException(422, f"field must be one of {', '.join(EDITABLE)}")
+    if body.field == "category" and body.value not in CATEGORY_NAMES:
+        raise HTTPException(422, "unknown category")
+    return append_change(
+        OUT / "vendor_changes.jsonl",
+        {
+            "target": "vendor",
+            "id": vendor_id,
+            "field": body.field,
+            "old": e.get(body.field),
+            "new": body.value,
+            "by": body.by,
+            "note": body.note,
+        },
+    )
+
+
+@app.get("/invoices/{invoice_id}/zefix")
+def invoice_zefix(invoice_id: str, refresh: bool = False) -> dict:
+    path = _audit_path(invoice_id)
+    if path is None:
+        raise HTTPException(404, "unknown invoice")
+    iss = (json.loads(path.read_text(encoding="utf-8")).get("extraction") or {}).get("issuer") or {}
+    return _zefix().check(iss.get("name"), iss.get("uid"), refresh)
+
+
+@app.get("/invoices/{invoice_id}/category")
+def invoice_category(invoice_id: str) -> dict:
+    path = _audit_path(invoice_id)
+    if path is None:
+        raise HTTPException(404, "unknown invoice")
+    return _book().invoice_category(json.loads(path.read_text(encoding="utf-8")))
+
+
+@app.post("/invoices/{invoice_id}/category")
+def set_invoice_category(invoice_id: str, body: Change) -> dict:
+    path = _audit_path(invoice_id)
+    if path is None:
+        raise HTTPException(404, "unknown invoice")
+    if body.value not in CATEGORY_NAMES:
+        raise HTTPException(422, "unknown category")
+    old = _book().invoice_category(json.loads(path.read_text(encoding="utf-8")))["category"]
+    return append_change(
+        OUT / "vendor_changes.jsonl",
+        {
+            "target": "invoice",
+            "id": invoice_id,
+            "field": "category",
+            "old": old,
+            "new": body.value,
+            "by": body.by,
+            "note": body.note,
+        },
+    )
+
+
+@app.get("/categories")
+def categories() -> dict:
+    book = _book()
+    built = book.build()
+    return {
+        "categories": book.categories(built),
+        "names": CATEGORY_NAMES,
+        "period": built["period"],
+    }
