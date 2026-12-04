@@ -28,6 +28,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--split", choices=list(SHARDS), action="append")
+    ap.add_argument("--shard", type=int, action="append", help="only these shard numbers")
+    ap.add_argument("--batch", type=int, default=12, help="pages per GPU batch (6 if out of memory)")
     args = ap.parse_args()
     load_dotenv(HERE.parents[1] / ".env")
     token = os.environ["HF_TOKEN"]
@@ -47,12 +49,12 @@ def main() -> None:
         n = sum(f.startswith(f"nemotron/{split}/") for f in files)
         if n >= TOTAL[split]:
             continue
-        for shard in range(SHARDS[split]):
+        for shard in args.shard or range(SHARDS[split]):
             job = api.run_uv_job(
                 str(HERE / "job.py"),
                 script_args=[split, str(shard), str(SHARDS[split])],
                 flavor="a10g-small",
-                env={"HF_HUB_DISABLE_XET": "1"},
+                env={"HF_HUB_DISABLE_XET": "1", "NV_BATCH": str(args.batch)},
                 secrets={"HF_TOKEN": token},
                 timeout="3h",
             )

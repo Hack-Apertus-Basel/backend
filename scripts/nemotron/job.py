@@ -54,7 +54,7 @@ for f in pdfs:
         pages.append((doc_id, i, p.render(scale=150 / 72).to_pil().convert("RGB")))
 print("pages", len(pages), flush=True)
 results = {}
-B = 12
+B = int(os.environ.get("NV_BATCH", "12"))  # lower it if a job runs out of GPU memory
 t0 = time.time()
 api = HfApi()
 for s in range(0, len(pages), B):

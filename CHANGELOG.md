@@ -3,6 +3,14 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 16:35 — DA10: NVIDIA Nemotron Parse vs RapidOCR on train
+- `analysis/10_nvidia_vs_ocr.py` -> `docs/da/10_nvidia_vs_ocr.md` (358 of 400 train invoices parsed so far).
+- NVIDIA keeps spaces and accents: it sees the printed issuer name 94 % vs 79 %, street 100 % vs 92 %, city 99 % vs 90 %.
+  RapidOCR plus the QR bill is better on IBAN (99 % vs 91 %) and reference (99 % vs 90 %).
+- Of the pipeline's wrong fields, NVIDIA sees the right value (and RapidOCR does not) in 18: city 8, name 3, street 2,
+  UID 2, reference 2, IBAN 1. Next: give Apertus both texts.
+- Train shard 2 ran out of GPU memory at batch 12; restarted with `--batch 6` (job.py reads `NV_BATCH`).
+
 ## 2026-12-04 15:55 — NVIDIA Nemotron Parse jobs in git, resumable
 - `scripts/nemotron/job.py` (the HF Jobs script) and `scripts/nemotron/launch.py` (start/restart/status).
 - Resume: an invoice already in the dataset with all its pages is skipped; an invoice with only some pages is redone.
