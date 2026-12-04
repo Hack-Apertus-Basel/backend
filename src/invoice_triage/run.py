@@ -15,18 +15,19 @@ from pathlib import Path
 import pandas as pd
 
 from invoice_triage.decide.explain import explain
-from invoice_triage.extract.apertus import extract
+from invoice_triage.extract.apertus import extract_vote
 from invoice_triage.ingest.prepare import prepare
 from invoice_triage.normalise.known import known_spellings
 from invoice_triage.normalise.reconcile import reconcile
 from invoice_triage.validate.rules import Records, decide
 
 DATA = Path("data")
+VOTES = 3  # Apertus readings per invoice, combined field by field
 
 
 def process(pdf: Path, rec: Records, model: str | None, include_train: bool = True) -> dict:
     prep = prepare(pdf)
-    raw, meta = extract(prep, model)
+    raw, meta = extract_vote(prep, model, n=VOTES)
     ext, notes = reconcile(raw, prep, known_spellings(include_train=include_train))
     disposition, rules = decide(ext, rec)
     flags = explain(rules, ext, rec)

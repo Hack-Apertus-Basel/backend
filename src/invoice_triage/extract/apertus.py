@@ -125,12 +125,14 @@ def _chat(messages: list[dict], model: str) -> str:
     return ""
 
 
-def extract(prep: dict, model: str | None = None) -> tuple[dict, dict]:
+def extract(prep: dict, model: str | None = None, variant: int = 0) -> tuple[dict, dict]:
     """Returns (extraction dict valid for the schema, plus `_checks`; meta with raw output)."""
     model = model or _model()
     user = build_user_prompt(prep)
+    if variant:
+        user += f"\n\n(independent reading #{variant + 1})"
     key = hashlib.sha256(f"{PROMPT_VERSION}|{model}|{SYSTEM}|{user}".encode()).hexdigest()[:24]
-    path = CACHE / f"{prep['id']}-{key}.json"
+    path = CACHE / f"{prep['id']}-{key}.json"  # variant is part of the prompt, so of the key
     if path.exists():
         cached = json.loads(path.read_text())
         return cached["extraction"], cached["meta"]
@@ -168,3 +170,49 @@ def extract(prep: dict, model: str | None = None) -> tuple[dict, dict]:
     CACHE.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"extraction": ext, "meta": meta}, ensure_ascii=False))
     return ext, meta
+
+
+_LEAVES = [
+    ("number",), ("issued_on",), ("due_on",), ("currency",), ("subtotal",), ("total",),
+    ("issuer", "name"), ("issuer", "uid"), ("issuer", "address", "street"),
+    ("issuer", "address", "house_number"), ("issuer", "address", "zip"),
+    ("issuer", "address", "city"), ("issuer", "address", "country"),
+    ("payment", "iban"), ("payment", "reference"),
+]
+
+
+def _leaf(d: dict, path: tuple):
+    for k in path:
+        d = (d or {}).get(k)
+    return d
+
+
+def _set_leaf(d: dict, path: tuple, value) -> None:
+    for k in path[:-1]:
+        d = d.setdefault(k, {})
+    d[path[-1]] = value
+
+
+def extract_vote(prep: dict, model: str | None = None, n: int = 3) -> tuple[dict, dict]:
+    """Self-consistency: n independent readings, field-by-field majority (ties: first reading).
+
+    The gateway is not fully deterministic even at temperature 0 (about 10 % of dates differ
+    between two calls), so a vote over three readings removes one-off misreadings.
+    """
+    import copy
+    from collections import Counter
+
+    readings = [extract(prep, model, variant=i) for i in range(n)]
+    base = copy.deepcopy(readings[0][0])
+    changed = []
+    for path in _LEAVES:
+        values = [_leaf(r[0], path) for r in readings]
+        counts = Counter(json.dumps(v, ensure_ascii=False) for v in values)
+        top, freq = counts.most_common(1)[0]
+        if freq > 1 and json.loads(top) != values[0]:
+            _set_leaf(base, path, json.loads(top))
+            changed.append(".".join(path))
+    meta = dict(readings[0][1])
+    meta["votes"] = n
+    meta["vote_changed"] = changed
+    return base, meta

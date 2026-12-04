@@ -28,6 +28,29 @@ make score PREDICTIONS=train_submission.csv
 ```
 Environment variables: `LLM_NAME`, `LLM_BASE_URL`, `LLM_API_KEY` (Keera gateway, OpenAI-compatible).
 
+## Windows (Git Bash) without make
+Python **3.12** is required (`.python-version`; `rapidocr-onnxruntime` has no build for 3.13 or 3.14).
+Everything installs into `.venv/` in this folder, which git ignores.
+```bash
+rm -rf .venv                          # only if an old .venv was made with another Python
+py -3.12 -m venv .venv                # no Python 3.12? `winget install Python.Python.3.12`
+source .venv/Scripts/activate         # Mac/Linux: source .venv/bin/activate
+python --version                      # must print 3.12.x
+python -m pip install -U pip
+python -m pip install -e .
+```
+With uv instead: `uv sync` creates the same `.venv/` with Python 3.12 (uv downloads it if needed).
+
+Not in git: unzip the Kaggle zip into `data/` (`data/train/`, `data/test/`, `data/elsinore.sqlite`,
+`data/train.csv`), and create `.env` from `.env.example` with `LLM_NAME=apertus-v1-5-70b` and your `LLM_API_KEY`.
+
+| make target | plain Python command |
+|---|---|
+| `make submission` | `python -m invoice_triage.ingest.prepare data/test --workers 4` then `python -m invoice_triage.run --split test` (writes `out/test/submission.csv`) |
+| `make api` | `python -m uvicorn invoice_triage.api.app:app --host 0.0.0.0 --port 8000` (run the submission first) |
+| `make test` | `python -m pip install pytest httpx tabulate` once, then `python -m pytest tests` |
+| `make score PREDICTIONS=f.csv` | `python -m utils.score f.csv data/train.csv` (train predictions: `python -m invoice_triage.ingest.prepare data/train --workers 4` then `python -m invoice_triage.run --split train`) |
+
 ## Layout (do not rename or move template files)
 | Path | What |
 |---|---|

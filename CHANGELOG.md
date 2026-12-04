@@ -3,6 +3,15 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 15:15 — Python 3.12 pinned, Windows commands, 3-vote extraction (E6)
+- `requires-python = ">=3.12,<3.13"` and `.python-version` = 3.12: `rapidocr-onnxruntime` has no build for 3.13/3.14,
+  so a venv made with a newer Python failed to install. `uv.lock` regenerated; `.venv/` in the repo root, git-ignored.
+- README: "Windows (Git Bash) without make" with `py -3.12 -m venv .venv`, activation and a plain Python command for
+  every make target.
+- Apertus reads each invoice 3 times (variant prompts) and takes the majority per field (`VOTES = 3`); the gateway
+  is not deterministic at temperature 0. Full train: extraction 0.985 × balanced accuracy 0.973 = **0.9585**.
+- Tried prompt a1-v6 (issue-date rule): 0.949 single, 0.952 voted, so reverted to a1-v5.
+
 ## 2026-12-04 14:40 — 8B comparison and API fixes
 - Apertus 8B on the same pipeline: 0.875 on train (70B: 0.960). We keep 70B.
 - Robust to the model returning `_checks` in another shape (it crashed every 8B invoice before).

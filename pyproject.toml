@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Hack Apertus Basel, the challenge of Artificialy: read the invoices and decide which ones to pay."
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.13"
 
 # What `utils/` needs, in the versions Kaggle scores with. Add yours with `uv add <package>`.
 dependencies = [
