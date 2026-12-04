@@ -3,6 +3,12 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 15:35 — Damaged cache files are redone, not fatal
+- New `invoice_triage/cachefile.py`: OCR (`data/cache/prepare/`) and Apertus (`data/cache/llm/`) cache files are
+  written atomically (temp file + rename, so a crash never leaves half a file); a file that is not UTF-8 or not valid
+  JSON is treated as missing and recomputed. Fixes the Windows crash on cache files written as cp1252 before 15:30.
+- 2 tests added (67 pass). No score change.
+
 ## 2026-12-04 15:30 — UTF-8 file I/O on Windows
 - Every `read_text`, `write_text` and `open()` in src/, analysis/ and tests/ now passes `encoding="utf-8"`. Windows
   defaults to cp1252, so `prepare` crashed writing OCR text with characters such as "）".

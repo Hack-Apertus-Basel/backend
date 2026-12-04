@@ -5,10 +5,10 @@ Run: uv run python -m invoice_triage.ingest.prepare data/train [--workers 3]
 """
 
 import argparse
-import json
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+from invoice_triage.cachefile import read_cache, write_cache
 from invoice_triage.ingest.render import render_pages, text_layer
 from invoice_triage.ocr.rapid import boxes_to_lines, ocr_page
 from invoice_triage.qr.swiss import decode_all_qr, decode_qr_bill
@@ -18,8 +18,9 @@ CACHE = Path("data/cache/prepare")
 
 def prepare(pdf_path: Path) -> dict:
     out_path = CACHE / f"{pdf_path.stem}.json"
-    if out_path.exists():
-        return json.loads(out_path.read_text(encoding="utf-8"))
+    cached = read_cache(out_path)
+    if cached is not None:
+        return cached
     pages = render_pages(pdf_path)
     ocr = [ocr_page(p) for p in pages]
     result = {
@@ -32,8 +33,7 @@ def prepare(pdf_path: Path) -> dict:
         "ocr_boxes": ocr,
         "ocr_lines": [boxes_to_lines(b) for b in ocr],
     }
-    CACHE.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    write_cache(out_path, result)
     return result
 
 

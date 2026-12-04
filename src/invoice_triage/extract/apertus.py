@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from openai import OpenAI
 from pydantic import ValidationError
 
+from invoice_triage.cachefile import read_cache, write_cache
 from utils.models import InvoiceExtraction
 
 CACHE = Path("data/cache/llm")
@@ -133,8 +134,8 @@ def extract(prep: dict, model: str | None = None, variant: int = 0) -> tuple[dic
         user += f"\n\n(independent reading #{variant + 1})"
     key = hashlib.sha256(f"{PROMPT_VERSION}|{model}|{SYSTEM}|{user}".encode()).hexdigest()[:24]
     path = CACHE / f"{prep['id']}-{key}.json"  # variant is part of the prompt, so of the key
-    if path.exists():
-        cached = json.loads(path.read_text(encoding="utf-8"))
+    cached = read_cache(path)
+    if cached is not None and "extraction" in cached:
         return cached["extraction"], cached["meta"]
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
     raw = _chat(messages, model)
@@ -167,10 +168,7 @@ def extract(prep: dict, model: str | None = None, variant: int = 0) -> tuple[dic
     else:
         meta["error"] = None
     meta["raw"] = raw
-    CACHE.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"extraction": ext, "meta": meta}, ensure_ascii=False), encoding="utf-8"
-    )
+    write_cache(path, {"extraction": ext, "meta": meta})
     return ext, meta
 
 
