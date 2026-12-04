@@ -5,6 +5,17 @@ Leaderboard score = extraction x decision. Keep failure cases for every row in `
 
 | # | Date/time | Change | Model | Extraction | Decision (bal. acc.) | Product | Commit | Notes |
 |---|-----------|--------|-------|-----------|----------------------|---------|--------|-------|
+| DA5 | 2026-12-04 13:06 UTC | Rulebook v1 (R1-R11) on GROUND-TRUTH extractions, no model | none | 1.000 (GT) | 0.972 | 0.972 | this PR | Decision ceiling with a perfect reader; 13 residue all need R12 (printed VAT lines). docs/da/05_rulebook.md |
+| E1 | 2026-12-04 14:08 UTC | Pipeline v1: RapidOCR + QR bill + Apertus 70B (prompt a1-v4) + reconcile + Rulebook v1 (R1-R12) | apertus-v1-5-70b | 0.978 | 0.945 | 0.924 | fahim | first 120 train invoices (sorted ids), no few-shot, train names excluded from spelling table. Errors: docs/da/runs/train.md |
+| E2 | 2026-12-04 14:16 UTC | + subtotal from VAT bases, R12 only on printed VAT figures, spaces/legal forms/zip formats restored, CHE-only UID, QR/RF-only reference, drop unprinted number/total (prompt a1-v5) | apertus-v1-5-70b | 0.989 | 0.975 | 0.964 | fahim | first 160 train ids (sorted). E1 on the same 160 not rerun; E1 was 0.924 on first 120 |
+| E3 | 2026-12-04 14:25 UTC | E2 pipeline on ALL 400 train invoices | apertus-v1-5-70b | 0.982 | 0.960 | 0.943 | fahim | full train; errors in docs/da/runs/train.md |
+| E4 | 2026-12-04 14:31 UTC | + printed-number check (no glued digits, QR fallback, order numbers dropped), OCR-letter UID repair | apertus-v1-5-70b | 0.984 | 0.976 | 0.960 | fahim | full train; test not_pay rate 0.54 |
+| E5 | 2026-12-04 14:39 UTC | E4 pipeline with Apertus 8B instead of 70B | apertus-v1-5-8b | 0.949 | 0.922 | 0.875 | fahim | 70B stays (0.960). Also fixed a crash when the model returns _checks as a list |
+| E6a | 2026-12-04 14:55 UTC | prompt a1-v6 (issue-date rule), single reading | apertus-v1-5-70b | | | 0.949 | fahim | reverted |
+| E6b | 2026-12-04 15:00 UTC | a1-v6 with 3 readings voted per field | apertus-v1-5-70b | | | 0.952 | fahim | reverted |
+| E6 | 2026-12-04 15:05 UTC | E4 (prompt a1-v5) with 3 readings voted per field | apertus-v1-5-70b | 0.985 | 0.973 | 0.9585 | fahim | current; ~same as E4 (0.960) but less run-to-run noise; 10 decision errors, mostly R11/R12 from OCR misreads |
+| E7 | 2026-12-04 17:15 UTC | E6 + NVIDIA Nemotron Parse 2.0 text as a second reading in the Apertus prompt (`--nvidia`) | apertus-v1-5-70b + nvidia/NVIDIA-Nemotron-Parse-2.0 | 0.987 | 0.977 | 0.9647 | fahim | 358 train ids (E6 on the same 358: 0.9625). Test: submission_E7_nvidia_ffd2898.csv, not_pay 0.54, 7 decisions differ from E4 |
+| E7-full | 2026-12-04 17:46 UTC | E7 on ALL 400 train invoices | apertus-v1-5-70b + nvidia/NVIDIA-Nemotron-Parse-2.0 | 0.988 | 0.977 | 0.9646 | fahim | full train; E6 full was 0.9585 |
 | 0 | | Keera test: models list, 8B and 70B call, image input? | | n/a | n/a | n/a | | |
 | 1 | | Baseline: OCR + Apertus 8B, no validators | apertus-v1-5-8b | | | | | |
 | 2 | | + parsers (QR bill, Swiss numbers, dates, IBAN/UID checks) | | | | | | |
