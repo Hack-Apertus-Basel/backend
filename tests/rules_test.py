@@ -1,0 +1,131 @@
+"""Unit tests for Rulebook v1 (src/invoice_triage/validate/rules.py) on a tiny in-memory DB."""
+
+import sqlite3
+
+import pytest
+
+from invoice_triage.validate.rules import (
+    RULES,
+    Records,
+    check_iban_not_registered,
+    check_printed_arithmetic,
+    check_vat_rate_impossible,
+    decide,
+    norm_uid,
+)
+
+GOOD_UID = "CHE-014.506.955"  # valid mod-11
+GOOD_IBAN = "CH6031768691892862795"  # valid mod-97
+
+
+@pytest.fixture
+def rec(tmp_path):
+    path = tmp_path / "db.sqlite"
+    con = sqlite3.connect(path)
+    con.executescript(
+        """
+        CREATE TABLE vendors (vendor_key INTEGER PRIMARY KEY, uid TEXT, name TEXT, iban TEXT,
+          street TEXT, house_number TEXT, zip TEXT, city TEXT, country TEXT);
+        CREATE TABLE blacklist (name TEXT, uid TEXT, iban TEXT, reason TEXT);
+        CREATE TABLE paid_invoices (vendor_key INTEGER, invoice_number TEXT, issued_on TEXT,
+          total REAL, currency TEXT, paid_on TEXT);
+        """
+    )
+    con.execute(
+        "INSERT INTO vendors VALUES (1, ?, 'Christen Management AG', ?, NULL, NULL, NULL,"
+        " NULL, NULL)",
+        (GOOD_UID, GOOD_IBAN),
+    )
+    con.execute(
+        "INSERT INTO blacklist VALUES ('Perret Sàrl', 'CHE-002.847.786',"
+        " 'CH3713357556958792899', 'fake_invoice_campaign')"
+    )
+    con.execute("INSERT INTO paid_invoices VALUES (1, '00001', '2024-07-13', 1.0, 'CHF', 'x')")
+    con.commit()
+    con.close()
+    return Records.load(path)
+
+
+def invoice(**over):
+    ext = {
+        "number": "00052",
+        "currency": "CHF",
+        "issuer": {"name": "Christen Mangement AG", "uid": GOOD_UID, "address": {}},
+        "subtotal": 1838.00,
+        "total": 1986.88,
+        "payment": {"iban": GOOD_IBAN, "reference": None},
+    }
+    for key, value in over.items():
+        if "." in key:
+            a, b = key.split(".")
+            ext[a] = {**ext[a], b: value}
+        else:
+            ext[key] = value
+    return ext
+
+
+def test_clean_invoice_with_name_typo_is_paid(rec):
+    assert decide(invoice(), rec) == ("pay", [])
+
+
+@pytest.mark.parametrize(
+    ("change", "rule"),
+    [
+        ({"issuer.uid": None}, "R2_uid_missing"),
+        ({"issuer.uid": "CHE-014.506.956"}, "R3_uid_checksum"),
+        ({"issuer.uid": "CHE-002.847.786"}, "R1_blacklisted"),
+        ({"issuer.name": "Perret Sàrl"}, "R1_blacklisted"),
+        ({"number": "00001"}, "R5_already_paid"),
+        ({"payment.iban": None}, "R6_iban_missing"),
+        ({"payment.iban": "CH6031768691892862796"}, "R7_iban_checksum"),
+        ({"total": None}, "R9_total_missing"),
+        ({"number": None}, "R10_number_missing"),
+        ({"total": 18226.29, "subtotal": 16461.50}, "R11_vat_rate_impossible"),
+    ],
+)
+def test_each_rule_fires(rec, change, rule):
+    disposition, reasons = decide(invoice(**change), rec)
+    assert disposition == "not_pay"
+    assert rule in reasons
+
+
+def test_unknown_vendor(rec):
+    _, reasons = decide(invoice(**{"issuer.uid": "CHE-130.686.112"}), rec)
+    assert "R4_vendor_unknown" in reasons
+
+
+def test_iban_not_registered_only_when_registry_has_one(rec):
+    other = "CH5331639044375642167"
+    assert check_iban_not_registered(invoice(**{"payment.iban": other}), rec)
+    unknown_vendor = invoice(**{"issuer.uid": "CHE-130.686.112", "payment.iban": other})
+    assert not check_iban_not_registered(unknown_vendor, rec)
+
+
+def test_vat_rate_bounds(rec):
+    assert not check_vat_rate_impossible(invoice(subtotal=100.0, total=108.10), rec)
+    assert not check_vat_rate_impossible(invoice(subtotal=100.0, total=100.0), rec)
+    assert check_vat_rate_impossible(invoice(subtotal=100.0, total=90.0), rec)
+    assert check_vat_rate_impossible(invoice(subtotal=100.0, total=981.0), rec)
+
+
+def test_printed_arithmetic(rec):
+    ok = invoice(subtotal=1950.50, total=2108.49, _checks={"vat_amount": 157.99})
+    bad_vat = invoice(subtotal=1950.50, total=2108.49, _checks={"vat_amount": 50.71})
+    bad_line = invoice(_checks={"vat_lines": [[8.1, 4930.20, 128.19]]})
+    bad_sum = invoice(subtotal=5267.65, _checks={"line_sum": 5366.65})
+    assert not check_printed_arithmetic(ok, rec)
+    assert check_printed_arithmetic(bad_vat, rec)
+    assert check_printed_arithmetic(bad_line, rec)
+    assert check_printed_arithmetic(bad_sum, rec)
+    assert not check_printed_arithmetic(invoice(), rec)
+
+
+def test_norm_uid_variants():
+    assert norm_uid("CHE-014.506.955 MWST") == GOOD_UID
+    assert norm_uid("che014506955") == GOOD_UID
+    assert norm_uid(None) is None
+
+
+def test_rule_ids_are_ordered_and_unique():
+    ids = list(RULES)
+    assert len(ids) == len(set(ids)) == 12
