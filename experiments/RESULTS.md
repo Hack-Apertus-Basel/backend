@@ -8,6 +8,8 @@ Leaderboard score = extraction x decision. Keep failure cases for every row in `
 | DA5 | 2026-12-04 13:06 UTC | Rulebook v1 (R1-R11) on GROUND-TRUTH extractions, no model | none | 1.000 (GT) | 0.972 | 0.972 | this PR | Decision ceiling with a perfect reader; 13 residue all need R12 (printed VAT lines). docs/da/05_rulebook.md |
 | E1 | 2026-12-04 14:08 UTC | Pipeline v1: RapidOCR + QR bill + Apertus 70B (prompt a1-v4) + reconcile + Rulebook v1 (R1-R12) | apertus-v1-5-70b | 0.978 | 0.945 | 0.924 | fahim | first 120 train invoices (sorted ids), no few-shot, train names excluded from spelling table. Errors: docs/da/runs/train.md |
 | E2 | 2026-12-04 14:16 UTC | + subtotal from VAT bases, R12 only on printed VAT figures, spaces/legal forms/zip formats restored, CHE-only UID, QR/RF-only reference, drop unprinted number/total (prompt a1-v5) | apertus-v1-5-70b | 0.989 | 0.975 | 0.964 | fahim | first 160 train ids (sorted). E1 on the same 160 not rerun; E1 was 0.924 on first 120 |
+| E3 | 2026-12-04 14:25 UTC | E2 pipeline on ALL 400 train invoices | apertus-v1-5-70b | 0.982 | 0.960 | 0.943 | fahim | full train; errors in docs/da/runs/train.md |
+| E4 | 2026-12-04 14:31 UTC | + printed-number check (no glued digits, QR fallback, order numbers dropped), OCR-letter UID repair | apertus-v1-5-70b | 0.984 | 0.976 | 0.960 | fahim | full train; test not_pay rate 0.54 |
 | 0 | | Keera test: models list, 8B and 70B call, image input? | | n/a | n/a | n/a | | |
 | 1 | | Baseline: OCR + Apertus 8B, no validators | apertus-v1-5-8b | | | | | |
 | 2 | | + parsers (QR bill, Swiss numbers, dates, IBAN/UID checks) | | | | | | |

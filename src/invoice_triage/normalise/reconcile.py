@@ -72,6 +72,29 @@ def _ocr_compact(text: str) -> str:
     return "".join(text.split()).translate(_OCR_MAP)
 
 
+_ORDER_WORDS = re.compile(
+    r"(?i)order|bestell|auftrag|commande|ordine|lieferschein|delivery|livraison|consegna|ddt|bolla"
+)
+_INVOICE_WORDS = re.compile(r"(?i)rechnung|invoice|facture|fattura|document|beleg|n°|nr|#")
+
+
+def _number_printed(num: str, text: str) -> bool:
+    """The invoice number appears with no digit glued to either side (OCR letters mapped)."""
+    return any(_in_line(num, line) for line in text.splitlines())
+
+
+def _in_line(num: str, line: str) -> bool:
+    pat = r"(?<!\d)" + re.escape(_ocr_compact(num)) + r"(?!\d)"
+    return re.search(pat, line.translate(_OCR_MAP)) is not None
+
+
+def _only_order_number(num: str, text: str) -> bool:
+    lines = [ln for ln in text.splitlines() if _in_line(num, ln)]
+    return bool(lines) and all(
+        _ORDER_WORDS.search(ln) and not _INVOICE_WORDS.search(ln) for ln in lines
+    )
+
+
 def _to_float(value) -> float | None:
     if isinstance(value, int | float):
         return float(value)
@@ -162,7 +185,12 @@ def reconcile(
     # 2. UID: only a Swiss CHE number; otherwise take the printed candidate.
     if issuer.get("uid"):
         issuer["uid"] = norm_uid(issuer["uid"])
-    cands = uid_candidates(text)
+    cands = uid_candidates(text.translate(_OCR_MAP))
+    if issuer.get("uid") and not STRICT_UID_RE.match(issuer["uid"]):
+        fixed = norm_uid(issuer["uid"].upper().translate(_OCR_MAP).replace("CHE", "CHE"))
+        if fixed and STRICT_UID_RE.match(fixed):
+            notes.append(f"uid {issuer['uid']} read with OCR letters; fixed to {fixed}")
+            issuer["uid"] = fixed
     if issuer.get("uid") and not STRICT_UID_RE.match(issuer["uid"]):
         notes.append(f"uid {issuer['uid']} is not a CHE number; dropped")
         issuer["uid"] = None
@@ -204,8 +232,17 @@ def reconcile(
     # 4. Values must be printed: drop a number or total that appears nowhere on the pages.
     flat = _ocr_compact(text)
     num = ext.get("number")
-    if num and _ocr_compact(num) not in flat:
-        notes.append(f"number {num} not found on the page; set to null")
+    qr_num = (qr.get("message") or "").split()[-1:] or [None]
+    qr_num = qr_num[0]
+    if num and not _number_printed(num, text):
+        if qr_num and (qr_num in num or num in qr_num) and _number_printed(qr_num, text):
+            notes.append(f"number {num} not on the page; QR-bill number {qr_num} used")
+            ext["number"] = qr_num
+        else:
+            notes.append(f"number {num} not found on the page; set to null")
+            ext["number"] = None
+    elif num and _only_order_number(num, text):
+        notes.append(f"number {num} is printed only as an order/delivery number; set to null")
         ext["number"] = None
     tot = ext.get("total")
     if (

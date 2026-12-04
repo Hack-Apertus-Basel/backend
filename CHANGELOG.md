@@ -1,0 +1,39 @@
+# Changelog (backend)
+
+One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
+score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
+
+## 2026-12-04 14:31 — Invoice number and UID read more carefully (E4)
+- A number Apertus returns must be printed with no digit glued to it; else the QR-bill number is used, else null.
+- A number printed only next to "order"/"delivery" words is not the invoice number.
+- UIDs read with OCR letter confusions (O→0, S→5, l→1) are repaired before the checksum.
+- Full train: extraction 0.984 × balanced accuracy 0.976 = **0.960** (was 0.943). 9 decision errors left.
+- Test run: `out/test/submission.csv`, 200 rows, not_pay rate 0.54 (train truth 0.58); rule mix on test matches train.
+
+## 2026-12-04 14:25 — Full train run (E3)
+- Whole pipeline on all 400 train invoices: extraction 0.982 × balanced accuracy 0.960 = **0.943**.
+- Remaining decision errors (15): missing invoice number not detected (4), R12 false alarms from OCR misreads (4),
+  UID not found on the page (3), subtotal misread (2), IBAN/total present when they should be missing (2).
+- First test run to `out/test/submission.csv`.
+
+## 2026-12-04 14:16 — Reconcile fixes (E2, commit "Reconcile: VAT-base subtotal…")
+- Net total taken as the sum of VAT bases when the model copied only one base.
+- The VAT-sum rule (R12) now only uses VAT figures that are really printed, so a computed or hallucinated value cannot refuse an invoice.
+- OCR glue undone: "BaselbietFoodServiceAG" → "Baselbiet Food Service AG", legal forms (Sàrl, S.à r.l.), "&" spacing.
+- Postal codes formatted per country (NL "8911 KH", IE "V94 T9PX", GR "570 22").
+- UID must be a Swiss CHE number; reference must be a QR or RF reference; a number or total not printed anywhere is set to null.
+- Prompt a1-v5: keep canton in the city ("Ecublens VD"), never compute missing values.
+- Score on the first 160 train invoices: 0.964 (was 0.924 on the first 120).
+
+## 2026-12-04 14:08 — End-to-end pipeline (E1, commit "Add end-to-end pipeline…")
+- `python -m invoice_triage.run --split train|test` writes `submission.csv` and one audit JSON per invoice.
+- Stages: render (pypdfium2) → Swiss QR bill (zxing-cpp) → OCR (RapidOCR PP-OCRv4, CPU) → Apertus 70B extraction
+  with schema validation and one repair retry → reconcile → Rulebook v1 → reasons and fixes per failed rule.
+- Each failed rule returns `code`, `rule`, `message` (why) and `fix` (what to do), using the UI's check codes.
+- Every stage is cached in `data/cache/` so reruns are reproducible.
+- Score on the first 120 train invoices: 0.924.
+
+## 2026-12-04 13:06 — Data analysis and Rulebook v1 (PR 1, merged into fahim)
+- DA3/DA5 analysis, `docs/da/FINDINGS.md`, `HYPOTHESES.md`, `RULEBOOK.md`.
+- Rules R1-R12 in `src/invoice_triage/validate/rules.py` with tests.
+- On ground-truth fields: balanced accuracy 0.972.
