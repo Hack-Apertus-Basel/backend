@@ -39,4 +39,4 @@ api: # serve the triage API for the UI on port 8000 (reads out/*/audit)
 
 submission: # the whole pipeline on data/test -> out/test/submission.csv
 	uv run python -m invoice_triage.ingest.prepare data/test --workers 4
-	uv run python -m invoice_triage.run --split test
+	uv run python -m invoice_triage.run --split test --nvidia

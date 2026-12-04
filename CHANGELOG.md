@@ -3,6 +3,13 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 17:45 — NVIDIA text as a second reading (E7), now the default for submissions
+- `run --nvidia` adds the Nemotron Parse markdown to the Apertus prompt (names/addresses from it; IBAN/reference
+  digits from QR/OCR). On the 358 train invoices that had it: 0.9647 vs 0.9625 without (extraction 0.987, BA 0.977).
+- `make submission` uses `--nvidia`. `scripts/nemotron/launch.py --download` fetches the readings for all 600
+  invoices (train 400, test 200 done; the OOM shard finished at batch 6). Without them it runs as before.
+- Test submission: `/mnt/project-files/submissions/submission_E7_nvidia_ffd2898.csv` (not_pay rate 0.54).
+
 ## 2026-12-04 16:35 — DA10: NVIDIA Nemotron Parse vs RapidOCR on train
 - `analysis/10_nvidia_vs_ocr.py` -> `docs/da/10_nvidia_vs_ocr.md` (358 of 400 train invoices parsed so far).
 - NVIDIA keeps spaces and accents: it sees the printed issuer name 94 % vs 79 %, street 100 % vs 92 %, city 99 % vs 90 %.

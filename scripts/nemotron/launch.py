@@ -7,6 +7,7 @@ each job skips invoices already in the dataset, so it only pays for what is miss
 
     python -m uv run scripts/nemotron/launch.py            # train (4 jobs) and test (2 jobs)
     python -m uv run scripts/nemotron/launch.py --status   # pages done per split and running jobs, no launch
+    python -m uv run scripts/nemotron/launch.py --download # fetch the results into data/derived/nemotron_dl/
 
 Needs HF_TOKEN in backend/.env. a10g-small costs $1 per GPU hour per job.
 """
@@ -16,7 +17,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from huggingface_hub import HfApi
+from huggingface_hub import HfApi, snapshot_download
 
 REPO = "reazulislam/elsinore-invoices-private"
 SHARDS = {"train": 4, "test": 2}
@@ -27,13 +28,26 @@ HERE = Path(__file__).resolve().parent
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--status", action="store_true")
+    ap.add_argument("--download", action="store_true")
     ap.add_argument("--split", choices=list(SHARDS), action="append")
     ap.add_argument("--shard", type=int, action="append", help="only these shard numbers")
-    ap.add_argument("--batch", type=int, default=12, help="pages per GPU batch (6 if out of memory)")
+    ap.add_argument(
+        "--batch", type=int, default=12, help="pages per GPU batch (6 if out of memory)"
+    )
     args = ap.parse_args()
     load_dotenv(HERE.parents[1] / ".env")
     token = os.environ["HF_TOKEN"]
     api = HfApi(token=token)
+    if args.download:
+        snapshot_download(
+            REPO,
+            repo_type="dataset",
+            allow_patterns=["nemotron/*/*.json"],
+            local_dir=HERE.parents[1] / "data" / "derived" / "nemotron_dl",
+            token=token,
+        )
+        print("downloaded to data/derived/nemotron_dl/")
+        return
     files = api.list_repo_files(REPO, repo_type="dataset")
     running = [j for j in api.list_jobs() if j.status.stage in ("RUNNING", "SCHEDULING")]
     for split in SHARDS:
