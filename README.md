@@ -57,6 +57,7 @@ Not in git: unzip the Kaggle zip into `data/` (`data/train/`, `data/test/`, `dat
 | `README.md`, `technical_report.md`, `challenge_description.md`, `LICENSE` | Template files |
 | `utils/` | Given: schema models and the Kaggle scorer |
 | `src/invoice_triage/` | Our pipeline, one package per stage |
+| `src/invoice_triage/enrich/` | For the UI: supplier address book (records + invoices + logged changes), Zefix check, bill categories |
 | `tests/` | Template tests plus ours |
 | `docs/` | Plan, architecture, data analysis, template README |
 | `experiments/RESULTS.md` | Experiment log (the most important judged item) |
