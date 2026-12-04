@@ -1,27 +1,23 @@
-# Run out/train (120 invoices)
+# Run out/train (160 invoices)
 
 ## Field errors
 
 | field | wrong | rate |
 |---|---|---|
-| issuer.address | 15 | 12% |
-| issuer.name | 10 | 8% |
-| subtotal | 6 | 5% |
-| issued_on | 4 | 3% |
-| payment.iban | 2 | 2% |
-| due_on | 2 | 2% |
-| issuer.uid | 1 | 1% |
-| total | 1 | 1% |
+| issuer.address | 12 | 8% |
+| issued_on | 7 | 4% |
+| payment.iban | 3 | 2% |
+| due_on | 3 | 2% |
+| issuer.uid | 2 | 1% |
+| issuer.name | 2 | 1% |
+| payment.reference | 2 | 1% |
 | currency | 1 | 1% |
-| payment.reference | 1 | 1% |
 
 ## Decision errors
 
 | id | truth | predicted | cause | wrong fields | rules fired | rules on GT |
 |---|---|---|---|---|---|---|
-| doc-04916c5389a0 | pay | not_pay | wrong extraction | ['subtotal'] | ['R11', 'R12'] | [] |
-| doc-15407651d6ed | not_pay | pay | rule gap | ['issuer.name'] | [] | [] |
+| doc-15407651d6ed | not_pay | pay | rule gap | [] | [] | [] |
 | doc-16d52538f5be | pay | not_pay | wrong extraction | [] | ['R12'] | [] |
-| doc-20e7bc33e139 | pay | not_pay | wrong extraction | ['payment.reference', 'subtotal'] | ['R11', 'R12'] | [] |
-| doc-31a9e4663d56 | pay | not_pay | wrong extraction | ['subtotal'] | ['R11', 'R12'] | [] |
-| doc-4f1c284b18e1 | pay | not_pay | wrong extraction | ['issuer.name'] | ['R12'] | [] |
+| doc-5aa970ee5d6d | pay | not_pay | wrong extraction | ['issuer.uid'] | ['R2'] | [] |
+| doc-5d6f3ab76611 | not_pay | pay | wrong extraction | ['payment.iban'] | [] | ['R6_iban_missing'] |

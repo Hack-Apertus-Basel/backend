@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from utils.models import InvoiceExtraction
 
 CACHE = Path("data/cache/llm")
-PROMPT_VERSION = "a1-v4"
+PROMPT_VERSION = "a1-v5"
 
 SYSTEM = """You read invoices received by Elsinore Research AG (Austrasse 39, 4052 Basel, CH).
 Elsinore is the CUSTOMER. The issuer is the VENDOR that sends the invoice: its name is in the
@@ -35,7 +35,7 @@ Fields (null when the invoice does not print the value):
  "currency": "CHF" or "EUR",
  "issuer": {"name": the VENDOR's legal name (never Elsinore), copied with its exact spelling,
    "address": {"street": street without number, "house_number": as printed, "zip": postal code,
-     "city": city, "country": ISO code like "CH", "DE", "IT" (from the address or the country printed)},
+     "city": city exactly as printed, with a canton or district if printed ("Ecublens VD"), "country": ISO code like "CH", "DE", "IT" (from the address or the country printed)},
    "uid": Swiss company id "CHE-123.456.789" (drop MWST/TVA/IVA/VAT suffix; null if none printed)},
  "subtotal": net total before VAT as printed (the line "Total excl. VAT", "Netto", "Totale netto",
    "Zwischentotal"; NOT the base of one VAT rate when there are several), "total": gross total to pay as printed,

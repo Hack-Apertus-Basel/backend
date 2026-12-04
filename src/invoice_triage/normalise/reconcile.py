@@ -72,6 +72,17 @@ def _ocr_compact(text: str) -> str:
     return "".join(text.split()).translate(_OCR_MAP)
 
 
+def _to_float(value) -> float | None:
+    if isinstance(value, int | float):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.replace("%", "").replace("'", "").strip())
+        except ValueError:
+            return None
+    return None
+
+
 def _amount_printed(value: float, text: str) -> bool:
     """Whether an amount is printed in any usual format (digits only, so 1'234.50 = 1234,50)."""
     digits = re.sub(r"\D", "", _ocr_compact(text))
@@ -83,6 +94,41 @@ def _amount_printed(value: float, text: str) -> bool:
         return False
     flat = re.sub(r"['’\s]", "", text)
     return re.search(re.escape(whole) + r"[.,]?[-—–]", flat) is not None
+
+
+_LEGAL = [
+    (re.compile(r"\bS\.[aà]\.? ?r\.?l\.?(?=$|\s)"), "S.à r.l."),
+    (re.compile(r"(?<=\w)\s*S[aà]rl\b"), " Sàrl"),
+    (re.compile(r"\bSarl\b"), "Sàrl"),
+]
+
+
+def unglue(text: str | None) -> str | None:
+    """Undo OCR that dropped spaces: 'BaselbietFoodServiceAG' -> 'Baselbiet Food Service AG'."""
+    if not text:
+        return text
+    out = re.sub(r"\s*&\s*", " & ", text)
+    out = re.sub(r"(?<=[a-zà-ÿ])(?=[A-ZÀ-Ý])", " ", out)
+    out = out.replace("Gmb H", "GmbH").replace("e. K.", "e.K.")
+    for pat, rep in _LEGAL:
+        out = pat.sub(rep, out)
+    return re.sub(r"\s{2,}", " ", out).strip()
+
+
+def format_zip(zip_code: str | None, country: str | None) -> str | None:
+    """Print postal codes the usual way per country (NL '8911 KH', IE 'V94 T9PX', GR '570 22')."""
+    if not zip_code:
+        return zip_code
+    z = "".join(zip_code.split()).upper()
+    if country == "NL" and re.fullmatch(r"\d{4}[A-Z]{2}", z):
+        return f"{z[:4]} {z[4:]}"
+    if country == "IE" and len(z) == 7:
+        return f"{z[:3]} {z[3:]}"
+    if country == "GR" and re.fullmatch(r"\d{5}", z):
+        return f"{z[:3]} {z[3:]}"
+    if country == "PT" and re.fullmatch(r"\d{7}", z):
+        return f"{z[:4]}-{z[4:]}"
+    return zip_code.strip()
 
 
 def reconcile(
@@ -170,7 +216,54 @@ def reconcile(
         notes.append(f"total {tot} not found on the page; set to null")
         ext["total"] = None
 
-    # 5. Spaces and accents lost by OCR: snap to a known spelling with identical letters.
+    # 5. Net total: with several VAT rates the model sometimes copies one base instead of the net.
+    checks = dict(ext.get("_checks") or {})
+    lines = [
+        x for x in checks.get("vat_lines") or [] if isinstance(x, list | tuple) and len(x) == 3
+    ]
+    bases = [_to_float(x[1]) for x in lines]
+    bases = [b for b in bases if b is not None]
+    sub = ext.get("subtotal")
+    if len(bases) > 1 and sub is not None and any(abs(sub - b) < 0.005 for b in bases):
+        total_bases = round(sum(bases), 2)
+        if _amount_printed(total_bases, text):
+            notes.append(f"subtotal {sub} was one VAT base; printed net {total_bases} used")
+            ext["subtotal"] = total_bases
+
+    # 6. Keep for the arithmetic rule (R12) only VAT figures that are really printed, so a value
+    #    the model computed or hallucinated cannot refuse an invoice.
+    vat = _to_float(checks.get("vat_amount"))
+    amounts = [_to_float(x[2]) for x in lines]
+    if (
+        len(lines) > 1
+        and vat is not None
+        and None not in amounts
+        and any(abs(vat - a) < 0.005 for a in amounts)
+    ):
+        vat = round(sum(amounts), 2)  # the model copied one rate's VAT, not the VAT total
+        if not _amount_printed(vat, text):
+            vat = None
+    checks["vat_amount"] = vat if vat is not None and _amount_printed(vat, text) else None
+    checks["vat_lines"] = [
+        x
+        for x in lines
+        if all(_to_float(v) is not None for v in x[1:])
+        and _amount_printed(_to_float(x[1]), text)
+        and _amount_printed(_to_float(x[2]), text)
+    ]
+    checks.pop("line_sum", None)
+    ext["_checks"] = checks
+
+    # 7. OCR glue and postal code format.
+    addr = issuer["address"]
+    for target, key in ((issuer, "name"), (addr, "street"), (addr, "city")):
+        new = unglue(target.get(key))
+        if new != target.get(key):
+            notes.append(f"{key} '{target.get(key)}' -> '{new}' (spaces restored)")
+            target[key] = new
+    addr["zip"] = format_zip(addr.get("zip"), addr.get("country"))
+
+    # 8. Spaces and accents lost by OCR: snap to a known spelling with identical letters.
     known = dict(known or {})
     cred = qr.get("creditor") or {}
     for field, key in (("name", "name"), ("street", "street"), ("city", "city")):
