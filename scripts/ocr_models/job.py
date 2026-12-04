@@ -111,7 +111,9 @@ def run_guard() -> None:
         chunks = [t[i : i + 1500] for t in parts for i in range(0, len(t), 1500)] or [""]
         res = clf(chunks, truncation=True, max_length=512)
         score = max(
-            r["score"] if r["label"].upper() in ("LABEL_1", "MALICIOUS") else 1 - r["score"]
+            r["score"]
+            if r["label"].upper() in ("LABEL_1", "MALICIOUS", "INJECTION", "JAILBREAK", "UNSAFE")
+            else 1 - r["score"]
             for r in res
         )
         with open(f"{gdir}/{doc_id}.json", "w", encoding="utf-8") as fh:
