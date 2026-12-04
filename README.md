@@ -29,17 +29,17 @@ make score PREDICTIONS=train_submission.csv
 Environment variables: `LLM_NAME`, `LLM_BASE_URL`, `LLM_API_KEY` (Keera gateway, OpenAI-compatible).
 
 ## Windows (Git Bash) without make
-Python **3.12** is required (`.python-version`; `rapidocr-onnxruntime` has no build for 3.13 or 3.14).
-Everything installs into `.venv/` in this folder, which git ignores.
+Works with the Python you have (3.12, 3.13 or 3.14). Install with **uv**, not plain pip: the OCR package
+`rapidocr-onnxruntime` declares "Python < 3.13" in its metadata, so pip refuses it on 3.13/3.14, while uv installs it
+(it is pure Python; we checked identical OCR output and all tests on 3.14). Everything goes into `.venv/` in this
+folder, which git ignores.
 ```bash
-rm -rf .venv                          # only if an old .venv was made with another Python
-py -3.12 -m venv .venv                # no Python 3.12? `winget install Python.Python.3.12`
+rm -rf .venv                          # only if an earlier attempt left a broken .venv
+python -m pip install --user uv       # once; uv is open source (MIT/Apache-2.0)
+python -m uv sync                     # creates .venv/ with your Python and installs everything from uv.lock
 source .venv/Scripts/activate         # Mac/Linux: source .venv/bin/activate
-python --version                      # must print 3.12.x
-python -m pip install -U pip
-python -m pip install -e .
 ```
-With uv instead: `uv sync` creates the same `.venv/` with Python 3.12 (uv downloads it if needed).
+Plain pip also works, but only on Python 3.12: `py -3.12 -m venv .venv`, activate, `python -m pip install -e .`
 
 Not in git: unzip the Kaggle zip into `data/` (`data/train/`, `data/test/`, `data/elsinore.sqlite`,
 `data/train.csv`), and create `.env` from `.env.example` with `LLM_NAME=apertus-v1-5-70b` and your `LLM_API_KEY`.

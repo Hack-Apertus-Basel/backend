@@ -3,6 +3,12 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 15:25 — Runs on Python 3.12, 3.13 and 3.14 (via uv)
+- Undid the 3.12 pin: `requires-python = ">=3.12"`, `.python-version` removed. pip refuses `rapidocr-onnxruntime` on
+  3.13+ because of its metadata, but uv installs it and it works: identical OCR text on 5 train invoices and 64 tests
+  pass on Python 3.14. No model change, so no score change.
+- README Windows section: `python -m pip install --user uv`, `python -m uv sync`, then the plain Python commands.
+
 ## 2026-12-04 15:15 — Python 3.12 pinned, Windows commands, 3-vote extraction (E6)
 - `requires-python = ">=3.12,<3.13"` and `.python-version` = 3.12: `rapidocr-onnxruntime` has no build for 3.13/3.14,
   so a venv made with a newer Python failed to install. `uv.lock` regenerated; `.venv/` in the repo root, git-ignored.
