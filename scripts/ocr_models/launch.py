@@ -2,7 +2,10 @@
 # requires-python = ">=3.12"
 # dependencies = ["huggingface_hub>=1.0", "python-dotenv"]
 # ///
-"""Start one OCR-model job on a Hugging Face GPU (billed to the account whose HF_TOKEN is used).
+"""Start one OCR job on a Hugging Face GPU (billed to the account whose HF_TOKEN is used).
+One model, or several comma-separated models one after another on the same GPU (peak memory = the largest).
+A model named *prompt-guard* runs last as the injection guard over the readings.
+    ... launch.py "Qwen/Qwen3-VL-8B-Instruct,<parser model>,meta-llama/Llama-Prompt-Guard-2-86M" --split test
 
     python -m uv run scripts/ocr_models/launch.py zai-org/GLM-OCR --split train --limit 2     # smoke test first
     python -m uv run scripts/ocr_models/launch.py <model> --split train --ids id1,id2,...    # the phone-photo sample
@@ -33,6 +36,9 @@ def main() -> None:
         "--kind", choices=["photo", "scan", "digital"], help="only this kind of invoice"
     )
     ap.add_argument("--flavor", default="a10g-small")
+    ap.add_argument(
+        "--prompt", help="override the transcription prompt (e.g. a parser model's own prompt)"
+    )
     args = ap.parse_args()
     load_dotenv(HERE.parents[1] / ".env")
     token = os.environ.get("HF_TOKEN")
@@ -49,6 +55,7 @@ def main() -> None:
         flavor=args.flavor,
         env={
             "HF_HUB_DISABLE_XET": "1",
+            **({"OCR_PROMPT": args.prompt} if args.prompt else {}),
             "OCR_REPO": os.environ.get("OCR_REPO", "reazulislam/elsinore-invoices-private"),
         },
         secrets={"HF_TOKEN": token},

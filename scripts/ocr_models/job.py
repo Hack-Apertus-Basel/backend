@@ -39,12 +39,32 @@ def kind(pdf_path: str) -> str:
 
 
 REPO = os.environ.get("OCR_REPO", "reazulislam/elsinore-invoices-private")
-PROMPT = (
+PROMPT = os.environ.get("OCR_PROMPT") or (
     "Transcribe this invoice page exactly as printed, top to bottom, keeping table rows on one line each. "
     "Keep every digit, IBAN, reference, date and amount. Do not summarise, translate or add anything."
 )
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 model_id, split = args[0], args[1]
+GUARD = "prompt-guard"  # a classifier over the readings, not a vision model
+
+
+def run_stack(models: list[str]) -> None:
+    """One job, one GPU, several models one after another (peak memory = the largest model, not the sum).
+    Each runs in its own process so its weights are freed before the next loads. The guard runs last,
+    on the text the readers produced."""
+    import subprocess
+
+    rest = sys.argv[3:]
+    for m in [m for m in models if GUARD not in m.lower()] + [
+        m for m in models if GUARD in m.lower()
+    ]:
+        print(f"=== {m}", flush=True)
+        subprocess.run([sys.executable, __file__, m, *sys.argv[2:3], *rest], check=True)
+
+
+if "," in model_id:
+    run_stack(model_id.split(","))
+    raise SystemExit(0)
 shard, n_shards = int(args[2]), int(args[3])
 limit = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv else 0
 only = sys.argv[sys.argv.index("--ids") + 1].split(",") if "--ids" in sys.argv else None
@@ -67,6 +87,51 @@ else:
 done = {os.path.basename(p)[:-5] for p in glob.glob(f"{local}/ocr/{slug}/{split}/*.json")}
 if LOCAL:
     done = {os.path.basename(p)[:-5] for p in glob.glob(f"{OUT_ROOT}/{slug}/{split}/*.json")}
+
+
+def run_guard() -> None:
+    """Score every reading for prompt injection with a classifier (Llama Prompt Guard 2, gated: accept Meta's
+    licence on the token's account). Writes ocr/guard/<split>/<id>.json = {"id", "model", "score"}, score in 0..1.
+    A high score is a review flag for the pipeline; it is never a decision by itself."""
+    from transformers import pipeline
+
+    clf = pipeline("text-classification", model=model_id, device=0 if DEVICE == "cuda" else -1)
+    gdir = f"{OUT_ROOT}/guard/{split}"
+    os.makedirs(gdir, exist_ok=True)
+    texts: dict[str, list[str]] = {}
+    for p in glob.glob(f"{OUT_ROOT}/*/{split}/*.json"):
+        if "/guard/" in p:
+            continue
+        with open(p, encoding="utf-8") as fh:
+            d = json.load(fh)
+        texts.setdefault(d["id"], []).extend(
+            pg.get("text") or pg.get("raw") or "" for pg in d["pages"]
+        )
+    for doc_id, parts in texts.items():
+        chunks = [t[i : i + 1500] for t in parts for i in range(0, len(t), 1500)] or [""]
+        res = clf(chunks, truncation=True, max_length=512)
+        score = max(
+            r["score"] if r["label"].upper() in ("LABEL_1", "MALICIOUS") else 1 - r["score"]
+            for r in res
+        )
+        with open(f"{gdir}/{doc_id}.json", "w", encoding="utf-8") as fh:
+            json.dump({"id": doc_id, "model": model_id, "score": round(score, 4)}, fh)
+    if not LOCAL:
+        HfApi().upload_folder(
+            repo_id=REPO,
+            repo_type="dataset",
+            folder_path="/tmp/out",
+            path_in_repo=".",
+            allow_patterns=[f"ocr/guard/{split}/*.json"],
+            commit_message=f"guard {split}",
+        )
+    print("guard done", len(texts), flush=True)
+    raise SystemExit(0)
+
+
+if GUARD in model_id.lower():
+    run_guard()
+
 proc = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
 model = AutoModelForImageTextToText.from_pretrained(
     model_id,
