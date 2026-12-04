@@ -85,3 +85,28 @@ def test_upload_error_has_reason(client, monkeypatch):
     monkeypatch.setattr(api, "_records", boom)
     r = client.post("/invoices", files={"file": ("x.pdf", b"%PDF-1.4 test", "application/pdf")})
     assert r.status_code == 502 and "database missing" in r.json()["detail"]
+
+
+def test_vendors_categories_and_changes(client):
+    vendors = client.get("/vendors").json()
+    acme = next(v for v in vendors["vendors"] if v["name"] == "Acme AG")
+    assert acme["status"] == "not_in_records"
+    detail = client.get(f"/vendors/{acme['id']}").json()
+    assert detail["invoices"][0]["id"] == "doc-000000000001"
+    r = client.post(
+        f"/vendors/{acme['id']}/changes",
+        json={"field": "category", "value": "Telecom", "by": "Ana"},
+    )
+    assert r.status_code == 200
+    assert (
+        client.post(
+            f"/vendors/{acme['id']}/changes", json={"field": "secret", "value": "x"}
+        ).status_code
+        == 422
+    )
+    names = [c["category"] for c in client.get("/categories").json()["categories"]]
+    assert "Telecom" in names
+    assert client.get("/invoices/doc-000000000001/zefix").json()["status"] in (
+        "not_configured",
+        "not_found",
+    )
