@@ -3,6 +3,17 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 19:10 — Printed-spelling repairs (E8): train 0.9646 -> 0.9789
+- Ground truth keeps printed typos ("Speecialty", "GmbbH", "Urdofr"); Apertus and NVIDIA silently correct them.
+  The literal RapidOCR text keeps them, so a doubled or swapped letter seen at least twice there (and the corrected
+  spelling never) is put back. OCR confusions (ß->b, I->L) are not treated as typos.
+- Accents the model dropped are restored from the NVIDIA text (same letters only).
+- IBAN: OCR look-alikes (S/5, I/1, O/0, Z/2, B/8) repaired when exactly one variant passes mod-97, or to the
+  registered IBAN when only look-alike characters differ; RF references are never taken as an IBAN.
+- RF references printed across lines are completed until the ISO 11649 check passes.
+- Street no longer repeats the house number. 1 test added.
+- Full train: extraction 0.994 × balanced accuracy 0.985 = **0.9789**. Test: `submission_E8.csv` (not_pay 0.53).
+
 ## 2026-12-04 18:55 — Warn when --nvidia finds no NVIDIA readings
 - `run --nvidia` prints a warning (with the download command) instead of silently running without them.
 - README: run the download outside the venv (`deactivate`), since uv is installed in the system Python.
