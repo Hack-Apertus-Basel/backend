@@ -238,6 +238,7 @@ def extract_vote(prep: dict, model: str | None = None, n: int = 3) -> tuple[dict
         if freq > 1 and json.loads(top) != values[0]:
             _set_leaf(base, path, json.loads(top))
             changed.append(".".join(path))
+    base["_alt"] = {"total": [r[0].get("total") for r in readings if r[0].get("total") is not None]}
     meta = dict(readings[0][1])
     meta["votes"] = n
     meta["vote_changed"] = changed
