@@ -28,6 +28,29 @@ make score PREDICTIONS=train_submission.csv
 ```
 Environment variables: `LLM_NAME`, `LLM_BASE_URL`, `LLM_API_KEY` (Keera gateway, OpenAI-compatible).
 
+## Windows (Git Bash) without make
+Works with the Python you have (3.12, 3.13 or 3.14). Install with **uv**, not plain pip: the OCR package
+`rapidocr-onnxruntime` declares "Python < 3.13" in its metadata, so pip refuses it on 3.13/3.14, while uv installs it
+(it is pure Python; we checked identical OCR output and all tests on 3.14). Everything goes into `.venv/` in this
+folder, which git ignores.
+```bash
+rm -rf .venv                          # only if an earlier attempt left a broken .venv
+python -m pip install --user uv       # once; uv is open source (MIT/Apache-2.0)
+python -m uv sync                     # creates .venv/ with your Python and installs everything from uv.lock
+source .venv/Scripts/activate         # Mac/Linux: source .venv/bin/activate
+```
+Plain pip also works, but only on Python 3.12: `py -3.12 -m venv .venv`, activate, `python -m pip install -e .`
+
+Not in git: unzip the Kaggle zip into `data/` (`data/train/`, `data/test/`, `data/elsinore.sqlite`,
+`data/train.csv`), and create `.env` from `.env.example` with `LLM_NAME=apertus-v1-5-70b` and your `LLM_API_KEY`.
+
+| make target | plain Python command |
+|---|---|
+| `make submission` | `python -m invoice_triage.ingest.prepare data/test --workers 4` then `python -m invoice_triage.run --split test --nvidia` (writes `out/test/submission.csv`; first `deactivate`, `python -m uv run scripts/nemotron/launch.py --download`, `source .venv/Scripts/activate` (needs `HF_TOKEN` in `.env`; uv lives in the system Python, not in the uv-made `.venv`) to fetch the NVIDIA readings, else it runs without them) |
+| `make api` | `python -m uvicorn invoice_triage.api.app:app --host 0.0.0.0 --port 8000` (run the submission first) |
+| `make test` | `python -m pip install pytest httpx tabulate` once, then `python -m pytest tests` |
+| `make score PREDICTIONS=f.csv` | `python -m utils.score f.csv data/train.csv` (train predictions: `python -m invoice_triage.ingest.prepare data/train --workers 4` then `python -m invoice_triage.run --split train`) |
+
 ## Layout (do not rename or move template files)
 | Path | What |
 |---|---|

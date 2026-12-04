@@ -31,3 +31,7 @@ build/
 
 # The log files of your runs
 /logs/
+
+# Pipeline outputs
+/out/
+/out_*/
