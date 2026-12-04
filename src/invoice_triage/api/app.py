@@ -165,6 +165,8 @@ def list_invoices(split: str | None = None) -> list[dict]:
                     "issuer_name": ((a.get("extraction") or {}).get("issuer") or {}).get("name"),
                     "disposition": a.get("disposition"),
                     "flag_count": len(a.get("flags") or []),
+                    "flag_codes": [f["code"] for f in a.get("flags") or []],
+                    "due_on": (a.get("extraction") or {}).get("due_on"),
                     "total": (a.get("extraction") or {}).get("total"),
                     "currency": (a.get("extraction") or {}).get("currency"),
                     "split": s,
@@ -223,17 +225,34 @@ async def upload_invoice(request: Request, file: Annotated[UploadFile, File()]) 
             Image.open(io.BytesIO(raw)).convert("RGB").save(pdf, "PDF", resolution=200)
         except Exception as exc:
             raise HTTPException(415, "send a PDF or an image") from exc
-    audit = process(pdf, _records(), None, True)
+    try:
+        audit = process(pdf, _records(), None, True)
+    except Exception as exc:
+        raise HTTPException(502, f"The pipeline could not process this file: {exc}") from exc
     out_dir = OUT / "uploads" / "audit"
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / f"{invoice_id}.json").write_text(json.dumps(audit, ensure_ascii=False, indent=1))
     return _result(audit, request)
 
 
+@app.get("/invoices/{invoice_id}/reviews")
+def reviews(invoice_id: str) -> list[dict]:
+    if _audit_path(invoice_id) is None:
+        raise HTTPException(404, "unknown invoice")
+    if not REVIEW_LOG.exists():
+        return []
+    rows = [json.loads(line) for line in REVIEW_LOG.read_text().splitlines() if line.strip()]
+    rows = [r for r in rows if r.get("id") == invoice_id]
+    return [
+        {k: r.get(k) for k in ("action", "disposition", "note", "at", "by")} for r in reversed(rows)
+    ]
+
+
 class Review(BaseModel):
     action: str
     disposition: str
     note: str | None = None
+    by: str | None = None
 
 
 @app.post("/invoices/{invoice_id}/review", status_code=204)

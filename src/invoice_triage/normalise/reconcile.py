@@ -253,7 +253,8 @@ def reconcile(
         ext["total"] = None
 
     # 5. Net total: with several VAT rates the model sometimes copies one base instead of the net.
-    checks = dict(ext.get("_checks") or {})
+    checks = ext.get("_checks") if isinstance(ext.get("_checks"), dict) else {}
+    checks = dict(checks)
     lines = [
         x for x in checks.get("vat_lines") or [] if isinstance(x, list | tuple) and len(x) == 3
     ]

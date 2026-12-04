@@ -65,3 +65,22 @@ def test_review_is_logged(client, tmp_path):
         "/invoices/doc-000000000001/review", json={"action": "x", "disposition": "pay"}
     )
     assert bad.status_code == 422
+
+
+def test_reviews_newest_first(client):
+    for note in ("first", "second"):
+        client.post(
+            "/invoices/doc-000000000001/review",
+            json={"action": "confirm", "disposition": "not_pay", "note": note, "by": "clerk"},
+        )
+    rows = client.get("/invoices/doc-000000000001/reviews").json()
+    assert [r["note"] for r in rows] == ["second", "first"] and rows[0]["by"] == "clerk"
+
+
+def test_upload_error_has_reason(client, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("database missing")
+
+    monkeypatch.setattr(api, "_records", boom)
+    r = client.post("/invoices", files={"file": ("x.pdf", b"%PDF-1.4 test", "application/pdf")})
+    assert r.status_code == 502 and "database missing" in r.json()["detail"]

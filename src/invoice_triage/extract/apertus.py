@@ -141,7 +141,8 @@ def extract(prep: dict, model: str | None = None) -> tuple[dict, dict]:
     for attempt in range(2):
         try:
             data = _parse_json(raw)
-            checks = data.pop("_checks", None) or {}
+            checks = data.pop("_checks", None)
+            checks = checks if isinstance(checks, dict) else {}
             ext = InvoiceExtraction.model_validate(data).model_dump(mode="json")
             ext["_checks"] = checks
             break

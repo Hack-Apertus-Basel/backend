@@ -34,3 +34,4 @@ build/
 
 # Pipeline outputs
 /out/
+/out_*/

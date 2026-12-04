@@ -3,6 +3,12 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 14:40 — 8B comparison and API fixes
+- Apertus 8B on the same pipeline: 0.875 on train (70B: 0.960). We keep 70B.
+- Robust to the model returning `_checks` in another shape (it crashed every 8B invoice before).
+- API: an upload that fails returns 502 with the reason (so the UI shows it instead of "failed to fetch");
+  new `GET /invoices/{id}/reviews` (newest first, with `by`); `GET /invoices` rows add `due_on` and `flag_codes`.
+
 ## 2026-12-04 14:45 — FastAPI for the UI
 - `make api` serves `GET /invoices`, `GET /invoices/{id}`, `GET /invoices/{id}/pages/{n}.png`, `POST /invoices`
   (upload a PDF or image; runs the whole pipeline) and `POST /invoices/{id}/review` (appends to `out/review_log.jsonl`).
