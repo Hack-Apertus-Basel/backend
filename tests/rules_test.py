@@ -146,3 +146,16 @@ def test_printed_repairs():
     assert printed_spelling("Urdorf", "Urdorf Urdofr Urdofr") == "Urdorf"
     full = complete_rf("RF7103524150", "Causale:RF7103524150 | Web www.x- 6555 | x.ch")
     assert full == "RF71035241506555" and rf_is_valid(full)
+
+
+def test_uid_cross_read_and_net_mismatch():
+    from invoice_triage.normalise.reconcile import uid_cross_read
+    from invoice_triage.validate.rules import check_printed_arithmetic
+
+    assert uid_cross_read("CHE-044.574.960", "CompanyUID:CHE-04.574.950MWST") == "CHE-044.574.950"
+    ext = {
+        "subtotal": 5267.65,
+        "total": 5549.74,
+        "_checks": {"vat_amount": None, "vat_lines": [[2.6, 4574.65, 118.94], [8.1, 792.0, 64.15]]},
+    }
+    assert check_printed_arithmetic(ext, None)

@@ -184,8 +184,33 @@ def check_printed_arithmetic(ext: dict, rec: Records) -> bool:
     extra = ext.get("_checks") or {}
     sub, tot = _get(ext, "subtotal"), _get(ext, "total")
     vat = _num(extra.get("vat_amount"))
+    lines = [
+        [_num(x) for x in line]
+        for line in extra.get("vat_lines") or []
+        if isinstance(line, list | tuple) and len(line) == 3
+    ]
+
     if sub is not None and tot is not None and vat is not None and abs(sub + vat - tot) > 0.05:
         return True
+    if (
+        vat is None
+        and lines
+        and sub is not None
+        and tot is not None
+        and all(x[1] is not None and x[2] is not None for x in lines)
+        and abs(sum(x[1] for x in lines) - sub) <= 0.05
+        and abs(sub + sum(x[2] for x in lines) - tot) > 0.05
+    ):
+        return True  # no printed VAT total, but net + the printed VAT lines != total
+    if (
+        lines
+        and sub is not None
+        and tot is not None
+        and all(x[1] is not None and x[2] is not None for x in lines)
+        and abs(sum(x[1] for x in lines) + sum(x[2] for x in lines) - tot) <= 0.05
+        and abs(sum(x[1] for x in lines) - sub) > 0.05
+    ):
+        return True  # VAT lines add up to the total, but the printed net does not match them
     for line in extra.get("vat_lines") or []:
         if not isinstance(line, list | tuple) or len(line) != 3:
             continue
