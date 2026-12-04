@@ -45,5 +45,5 @@ Built on `drafthorse` (Apache-2.0, a pip dependency; its XSD-validated serialise
 Read only, nothing copied: E-Rechnung REST API (GPL-3, mapping ideas), horstoeko/zugferd (PHP, MIT),
 Swiss-Accounting-Integration (GPL-3, ERPNext/Abacus export, not used). Profile is Factur-X BASIC WL
 (no invoice lines are extracted). veraPDF 1.28 (flavour 3b) passes all 92 test archives;
-the Factur-X schematron on the XML has not been run, so no EN 16931 conformance is claimed. Structural checks:
+the Factur-X 1.09.2 XML passes the ZUGFeRD schema and schematron (KoSIT validator 1.5.0, ferd-net configuration, 78 of 78). Structural checks:
 attachments, relationships, XMP part 3 B, OutputIntent, net VAT bases sum to the header.

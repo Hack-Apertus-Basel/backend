@@ -15,9 +15,10 @@ def vat_bands(sub: float | None, tot: float | None, tol: float = 0.15) -> list[d
         return []
     rate = (tot - sub) / sub * 100
     near = min(SWISS_RATES, key=lambda r: abs(r - rate))
-    if abs(near - rate) > tol:
-        return []
-    return [{"rate": near, "net": sub, "vat": round(tot - sub, 2), "gross": tot}]
+    vat = round(tot - sub, 2)
+    if abs(near - rate) > tol or abs(round(sub * near / 100, 2) - vat) > 0.01:
+        return []  # the printed VAT must equal net x rate to the cent (EN 16931 BR-CO-17), else a human splits it
+    return [{"rate": near, "net": sub, "vat": vat, "gross": tot}]
 
 
 def draft(inv: dict) -> dict:

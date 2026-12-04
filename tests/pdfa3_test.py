@@ -110,3 +110,11 @@ def test_unreconciled_lines_fall_back_to_basic_wl():
     bad = {**LINES, "check": {"ok": False, "problems": ["x"]}}
     r = pypdf.PdfReader(io.BytesIO(pdfa3.build(binv(audit()), source_pdf(), DEBTOR, lines=bad)))
     assert "BASIC WL" in r.trailer["/Root"]["/Metadata"].get_object().get_data().decode()
+
+
+def test_vat_band_needs_vat_equal_to_net_times_rate():
+    """KoSIT validator (Factur-X 1.09.2) rejected net 38234.40 / total 39653.04 as a 3.8 % band (BR-CO-17)."""
+    from invoice_triage.export.bexio import vat_bands
+
+    assert vat_bands(38234.40, 39653.04) == []
+    assert vat_bands(1000.0, 1081.0)[0]["vat"] == 81.0

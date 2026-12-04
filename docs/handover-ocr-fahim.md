@@ -39,7 +39,7 @@ no embedded image -> digital; aspect < 1.38 -> phone photo; 8-bit image -> gray 
 | Empty fields in the E12 test file (32 invoices: 15 UID, 7 number, 6 IBAN, 4 total; all `not_pay`) re-OCR'd with RapidOCR + QR | No printed UID/IBAN/total found. Consistent with truly unprinted; not proof (same reader). Number search was crude. Your own review reached the same conclusion for "total". |
 | RapidOCR baseline in `ocr_bakeoff` on 24 cached train invoices | 85% of gold values found overall (number 100, iban 100, uid 95, name 88, issue date 67, due date 62, subtotal 75, total 77, street 79, city 100). Languages in the sample: en 9, it 9, fr 3, de 3. German name 33%, street 0% (n=3, umlauts). Small sample. |
 | Export checks | pain.001 control sums, QR/RF reference checks, ledger formats, pay gate (blocked: blacklisted, already paid, injection, not_pay, no reviewer) |
-| PDF/A-3 | veraPDF 1.28 `--flavour 3b`: 92 of 92 test archives PASS (found and fixed two failures: trailer /ID, MIME subtype escaping). The Factur-X schematron on the XML has not been run. |
+| PDF/A-3 | veraPDF 1.28 `--flavour 3b`: 92 of 92 test archives PASS (found and fixed two failures: trailer /ID, MIME subtype escaping). The Factur-X 1.09.2 XML passes the official ZUGFeRD schema and schematron (KoSIT validator 1.5.0 with the ferd-net configuration): 78 of 78 archives accepted. Archives are built only where printed VAT equals net x rate to the cent; the other 14 test invoices need a human VAT split. |
 
 ## 4. OCR plan and what to run
 
@@ -92,7 +92,7 @@ multilingual MDU arxiv.org/pdf/2611.14758; regolo.ai and pasqualepillitteri.it c
 2. Same-vendor retrieval from train (55% of test vendors appear in train), excluding the invoice's own fold.
 3. Score every change on held-out folds before it touches `reconcile.py`.
 4. Fine-tuning Apertus (LoRA, a few epochs, GPU, fixed held-out split, train on text from 2 to 3 readers) is NOT built.
-5. Open: Factur-X schematron on the XML; confirm the pain.001 version and debtor agent with the bank; Bexio field names unverified.
+5. Open: confirm the pain.001 version and debtor agent with the bank; Bexio field names unverified.
 
 ## 7. Not done / caveats
 
