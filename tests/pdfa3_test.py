@@ -53,3 +53,48 @@ def test_vat_bases_are_net_and_sum():
 def test_refuses_when_not_derivable():
     with pytest.raises(ValueError, match="VAT band"):
         pdfa3.build(binv(audit(total=130.0)), source_pdf(), DEBTOR)
+
+
+LINES = {
+    "lines": [
+        {
+            "line_id": "1",
+            "code": "A1",
+            "description": "Widget",
+            "quantity": 2.0,
+            "unit": "Stk",
+            "unit_code": "C62",
+            "unit_price": 30.0,
+            "vat_rate": 8.1,
+            "net_amount": 60.0,
+        },
+        {
+            "line_id": "2",
+            "code": None,
+            "description": "Work",
+            "quantity": 1.0,
+            "unit": "h",
+            "unit_code": "HUR",
+            "unit_price": 40.0,
+            "vat_rate": 8.1,
+            "net_amount": 40.0,
+        },
+    ],
+    "check": {"ok": True, "problems": []},
+}
+
+
+def test_lines_make_en16931():
+    r = pypdf.PdfReader(io.BytesIO(pdfa3.build(binv(audit()), source_pdf(), DEBTOR, lines=LINES)))
+    t = etree.fromstring(r.attachments["factur-x.xml"][0])
+    assert len(t.xpath("//ram:IncludedSupplyChainTradeLineItem", namespaces=NS)) == 2
+    assert "EN 16931" in r.trailer["/Root"]["/Metadata"].get_object().get_data().decode()
+    assert (
+        json.loads(r.attachments["doc-1.audit.json"][0])["lines"]["lines"][1]["unit_code"] == "HUR"
+    )
+
+
+def test_unreconciled_lines_fall_back_to_basic_wl():
+    bad = {**LINES, "check": {"ok": False, "problems": ["x"]}}
+    r = pypdf.PdfReader(io.BytesIO(pdfa3.build(binv(audit()), source_pdf(), DEBTOR, lines=bad)))
+    assert "BASIC WL" in r.trailer["/Root"]["/Metadata"].get_object().get_data().decode()

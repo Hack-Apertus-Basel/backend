@@ -17,6 +17,7 @@ from drafthorse.models.accounting import ApplicableTradeTax
 from drafthorse.models.document import Document
 from drafthorse.models.party import TaxRegistration
 from drafthorse.models.payment import PaymentMeans, PaymentTerms
+from drafthorse.models.tradelines import LineItem
 from drafthorse.pdf import attach_xml
 from PIL import ImageCms
 from pypdf.generic import (
@@ -30,13 +31,20 @@ from pypdf.generic import (
 
 from invoice_triage.export.bexio import vat_bands
 from invoice_triage.export.invoice import clean_iban, decimal
+from invoice_triage.extract.lines import tax_bands
 
 PROFILE = "BASIC WL"
 GUIDELINE = "urn:factur-x.eu:1p0:basicwl"
+GUIDELINE_EN = "urn:cen.eu:en16931:2017"
+PROFILE_EN = "EN 16931"
 D = lambda v: Decimal(str(v)).quantize(Decimal("0.01"))
 
 
-def problems(inv: dict) -> list[str]:
+def use_lines(lines: dict | None) -> bool:
+    return bool(lines and lines.get("lines") and lines.get("check", {}).get("ok"))
+
+
+def problems(inv: dict, lines: dict | None = None) -> list[str]:
     e = inv["extraction"]
     iss = e.get("issuer") or {}
     out = []
@@ -48,21 +56,28 @@ def problems(inv: dict) -> list[str]:
         out.append("seller name or country missing")
     if e.get("currency") not in ("CHF", "EUR"):
         out.append("currency missing")
-    if not vat_bands(decimal(e.get("subtotal")), decimal(e.get("total"))):
+    if not use_lines(lines) and not vat_bands(decimal(e.get("subtotal")), decimal(e.get("total"))):
         out.append("VAT band not derivable (needs a human)")
     return out
 
 
-def to_xml(inv: dict, buyer: dict) -> bytes:
+def to_xml(inv: dict, buyer: dict, lines: dict | None = None) -> bytes:
     """Factur-X BASIC WL from invoice.json. Per-rate base is NET (the donor builder wrote gross: wrong)."""
     from datetime import date
 
     e = inv["extraction"]
     iss, adr, pay = e["issuer"], e["issuer"].get("address") or {}, e.get("payment") or {}
     sub, tot = decimal(e["subtotal"]), decimal(e["total"])
-    band = vat_bands(sub, tot)[0]
+    full = use_lines(
+        lines
+    )  # lines that reconcile to the invoice totals -> EN 16931 with line items
+    bands = (
+        [{**b, "net": b["net"]} for b in tax_bands(lines["lines"])]
+        if full
+        else [vat_bands(sub, tot)[0] | {"vat": vat_bands(sub, tot)[0]["vat"]}]
+    )
     doc = Document()
-    doc.context.guideline_parameter.id = GUIDELINE
+    doc.context.guideline_parameter.id = GUIDELINE_EN if full else GUIDELINE
     doc.header.id = e["number"]
     doc.header.type_code = "380"
     doc.header.issue_date_time = date.fromisoformat(e["issued_on"])
@@ -98,22 +113,47 @@ def to_xml(inv: dict, buyer: dict) -> bytes:
         t = PaymentTerms()
         t.due = date.fromisoformat(e["due_on"])
         st.terms.add(t)
-    tax = ApplicableTradeTax()
-    tax.calculated_amount = D(band["vat"])
-    tax.basis_amount = D(band["net"])  # net, so the bands sum to TaxBasisTotalAmount
-    tax.type_code = "VAT"
-    tax.category_code = "S" if band["rate"] > 0 else "Z"
-    tax.rate_applicable_percent = D(band["rate"])
-    st.trade_tax.add(tax)
+    if full:
+        for ln in lines["lines"]:
+            li = LineItem()
+            li.document.line_id = ln["line_id"]
+            li.product.name = ln["description"] or ln["code"] or "Item"
+            if ln["code"]:
+                li.product.seller_assigned_id = ln["code"]
+            qty = Decimal(str(ln["quantity"] if ln["quantity"] is not None else 1))
+            net = Decimal(str(ln["net_amount"]))
+            price = (
+                Decimal(str(ln["unit_price"]))
+                if ln["unit_price"] is not None
+                else (net / qty if qty else net)
+            )
+            li.agreement.net.amount = price.quantize(Decimal("0.0001"))
+            li.agreement.net.basis_quantity = (Decimal(1), ln["unit_code"])
+            li.delivery.billed_quantity = (qty, ln["unit_code"])
+            li.settlement.trade_tax.type_code = "VAT"
+            li.settlement.trade_tax.category_code = "S" if ln["vat_rate"] > 0 else "Z"
+            li.settlement.trade_tax.rate_applicable_percent = D(ln["vat_rate"])
+            li.settlement.monetary_summation.total_amount = D(net)
+            doc.trade.items.add(li)
+    for band in bands:
+        tax = ApplicableTradeTax()
+        tax.calculated_amount = D(band["vat"])
+        tax.basis_amount = D(band["net"])  # net, so the bands sum to TaxBasisTotalAmount
+        tax.type_code = "VAT"
+        tax.category_code = "S" if band["rate"] > 0 else "Z"
+        tax.rate_applicable_percent = D(band["rate"])
+        st.trade_tax.add(tax)
+    band = {"vat": sum((b["vat"] for b in bands), 0.0), "net": sum((b["net"] for b in bands), 0.0)}
     ms = st.monetary_summation
     ms.line_total = D(sub)
     ms.charge_total = D(0)
     ms.allowance_total = D(0)
     ms.tax_basis_total = D(sub)
     ms.tax_total = (D(band["vat"]), e["currency"])
-    ms.grand_total = D(tot)
-    ms.due_amount = D(tot)
-    return doc.serialize(schema="FACTUR-X_BASIC-WL")
+    grand = D(sub) + D(band["vat"]) if full else D(tot)
+    ms.grand_total = grand
+    ms.due_amount = grand
+    return doc.serialize(schema="FACTUR-X_EN16931" if full else "FACTUR-X_BASIC-WL")
 
 
 def _srgb_output_intent(w: pypdf.PdfWriter) -> None:
@@ -152,7 +192,7 @@ def _flatten(pdf: bytes, dpi: int = 200) -> bytes:
     return out.getvalue()
 
 
-def _attach_json(pdf: bytes, name: str, payload: dict) -> bytes:
+def _attach_json(pdf: bytes, name: str, payload: dict, basic_wl: bool = True) -> bytes:
     w = pypdf.PdfWriter(clone_from=io.BytesIO(pdf))
     data = json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8")
     stream = DecodedStreamObject()
@@ -196,16 +236,21 @@ def _attach_json(pdf: bytes, name: str, payload: dict) -> bytes:
     return out.getvalue()
 
 
-def build(inv: dict, source_pdf: bytes, buyer: dict, flatten: bool = False) -> bytes:
-    """invoice.json + original PDF -> PDF/A-3b bytes. Raises ValueError listing why it cannot."""
-    p = problems(inv)
+def build(
+    inv: dict, source_pdf: bytes, buyer: dict, flatten: bool = False, lines: dict | None = None
+) -> bytes:
+    """invoice.json + original PDF -> PDF/A-3b bytes. Raises ValueError listing why it cannot.
+
+    With reconciled `lines` (extract.lines.extract_lines) the XML is EN 16931 with every line;
+    otherwise BASIC WL (totals only)."""
+    p = problems(inv, lines)
     if p:
         raise ValueError("; ".join(p))
     base = _flatten(source_pdf) if flatten else source_pdf
     pdf = attach_xml(
         _with_output_intent(base),
-        to_xml(inv, buyer),
-        level=PROFILE,
+        to_xml(inv, buyer, lines),
+        level=PROFILE_EN if use_lines(lines) else PROFILE,
         metadata={
             "author": inv["extraction"]["issuer"]["name"],
             "title": f"Invoice {inv['extraction']['number']}",
@@ -213,4 +258,7 @@ def build(inv: dict, source_pdf: bytes, buyer: dict, flatten: bool = False) -> b
             "creator": "invoice_triage",
         },
     )
-    return _attach_json(pdf, f"{inv['invoice_id']}.audit.json", inv)
+    audit = {**inv, "lines": lines} if lines else inv
+    return _attach_json(
+        pdf, f"{inv['invoice_id']}.audit.json", audit, basic_wl=not use_lines(lines)
+    )
