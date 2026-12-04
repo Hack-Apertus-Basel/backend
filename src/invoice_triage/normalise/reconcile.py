@@ -230,7 +230,6 @@ def reconcile(
         notes.append("iban filled from the QR bill")
 
     # 4. Values must be printed: drop a number or total that appears nowhere on the pages.
-    flat = _ocr_compact(text)
     num = ext.get("number")
     qr_num = (qr.get("message") or "").split()[-1:] or [None]
     qr_num = qr_num[0]
