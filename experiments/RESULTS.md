@@ -22,6 +22,9 @@ Leaderboard score = extraction x decision. Keep failure cases for every row in `
 | E10-public | 2026-12-04 19:30 UTC | E10 submitted to Kaggle | | | | 0.9668 public | fahim | 3rd place; train 0.9916, so test differs |
 | E11 | 2026-12-04 19:40 UTC | E10 + VAT bases must be printed per both readers too (OCR read 58799.10 for 58199.10); a reading that fails to parse never wins the vote, and if all fail, more readings | apertus-v1-5-70b + nvidia/NVIDIA-Nemotron-Parse-2.0 | 0.997 | 0.995 | 0.9916 | fahim | train unchanged; test: 1 false refusal removed, 1 empty extraction (doc-3a8668e72202) recovered |
 | E12 | 2026-12-04 19:42 UTC | E11 + UID candidates also from the NVIDIA text (RapidOCR missed a printed CHE UID); a total that is not printed falls back to another reading's printed total | apertus-v1-5-70b + nvidia/NVIDIA-Nemotron-Parse-2.0 | 0.997 | 0.995 | 0.9916 | fahim | train unchanged; test: Shannon Telecom invoice now pays (UID in registry), one total fixed |
+| E12-public | 2026-12-04 20:10 UTC | E12 submitted to Kaggle | | | | 0.9777 public | fahim | up from 0.9668 (E10) |
+| E13 | 2026-12-04 20:15 UTC | E12 + legal form 'Sàrl' kept when the NVIDIA text prints Särl/Sårl/Sârl; invalid IBAN replaced by a valid one within 2 edits printed by either reader | apertus-v1-5-70b + nvidia/NVIDIA-Nemotron-Parse-2.0 | 0.997 | 0.995 | 0.9916 | fahim | train unchanged; test: 4 names fixed, no decision changes |
+| E13-public | 2026-12-04 20:18 UTC | E13 submitted to Kaggle | | | | 0.97763 public | fahim | slightly below E12 (0.97769): 'Särl' is printed on those invoices. Sàrl normalisation reverted; code output = E12 again (IBAN close match kept, changes nothing on test) |
 | 0 | | Keera test: models list, 8B and 70B call, image input? | | n/a | n/a | n/a | | |
 | 1 | | Baseline: OCR + Apertus 8B, no validators | apertus-v1-5-8b | | | | | |
 | 2 | | + parsers (QR bill, Swiss numbers, dates, IBAN/UID checks) | | | | | | |

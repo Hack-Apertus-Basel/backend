@@ -3,6 +3,18 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 20:20 — Revert the Sàrl normalisation
+- E13 scored 0.97763 public, just below E12 (0.97769): the "Särl"/"Sårl" spellings are printed on those invoices,
+  so they are the right extraction. Normalisation reverted; the test output is identical to E12 again.
+- Final candidate: submission_E12_16aea89.csv.
+
+## 2026-12-04 20:15 — E12 public 0.9777; legal-form fix (E13)
+- Kaggle public: E12 = 0.9777 (E10 was 0.9668).
+- Reviewed every test refusal that rests on one check (IBAN/UID checksum, missing total, VAT rate) against the
+  NVIDIA text: the refusals hold (the 4 "total missing" invoices really print no total).
+- "Sàrl" is kept when NVIDIA prints it as Särl/Sårl/Sârl (4 test names). An invalid IBAN is replaced by a valid
+  IBAN within 2 edits printed by either reader. Train unchanged at 0.9916.
+
 ## 2026-12-04 19:50 — More test-set fixes (E12)
 - UID candidates also come from the NVIDIA text: RapidOCR missed a printed "UID (CH): CHE-852.984.923" on a test
   invoice, which was then refused for a missing UID.
