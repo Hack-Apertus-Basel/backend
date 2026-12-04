@@ -41,6 +41,21 @@ expensive).
 3. Record speed per page on the M4 and peak memory.
 4. One row per model in `experiments/RESULTS.md`. Pick the best reader per document type.
 
+## Four local models on the 16 GB Mac (decision: all local, no data leaves the laptop)
+
+| Role | Pick to test first | Rough size at 4-bit | Notes |
+| --- | --- | --- | --- |
+| OCR reader | GLM-OCR 0.9B (GGUF) or Qwen3-VL-8B for phone photos | 1 GB / about 5 GB | Transcribes only. Qwen3-VL-8B was tried hosted on 23 train photos (see experiments/RESULTS.md); locally it must be re-scored. |
+| Parser (layout) | dots.ocr 2B or Nanonets-OCR-s 3B (GGUF) | 2 to 3 GB | Stands in for Nemotron Parse, which needs an NVIDIA GPU and cannot run on the Mac. |
+| Apertus (fine-tuned) | Apertus 8B, LoRA from the gold JSON | about 4.5 GB | Extracts and decides. Fine-tune only if the 8B gap to the 70B justifies it. |
+| Guard | Llama-Prompt-Guard-2-86M plus the regex guard | under 0.5 GB | A classifier on OCR text, not a chat LLM. Meta-gated licence. A small chat LLM as guard is possible but unvetted. |
+
+Memory: everything resident would be about 9 to 13 GB, too much beside macOS. Run it as stages instead:
+(1) guard and OCR reader, then the parser, over all pages and write the text to disk, unloading each;
+(2) load Apertus alone and extract and decide. Peak is then the largest single model, not the sum.
+Not tested: the numbers above are estimates; measure peak memory and seconds per page on the M4.
+Runtime must not call Hugging Face's hosted router (images would leave the machine); hosted runs are for development only.
+
 ## Demo fallback
 
 Keep cached pipeline outputs for the 600 invoices so the UI still works if a model is slow or
