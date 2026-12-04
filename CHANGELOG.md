@@ -3,6 +3,12 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 19:50 — More test-set fixes (E12)
+- UID candidates also come from the NVIDIA text: RapidOCR missed a printed "UID (CH): CHE-852.984.923" on a test
+  invoice, which was then refused for a missing UID.
+- A total the vote picked but that is not printed falls back to another reading's printed total.
+- Train unchanged at 0.9916; on test 1 decision changes. Submission: submission_E12_16aea89.csv.
+
 ## 2026-12-04 19:45 — Test-set fixes (E11)
 - E10 scored 0.9668 on the Kaggle public board (3rd), against 0.9916 on train; reviewed the test outputs.
 - VAT-line bases, like VAT amounts, only feed R12 when both readers print them (a misread base refused a test invoice).
