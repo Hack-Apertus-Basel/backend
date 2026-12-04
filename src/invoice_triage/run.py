@@ -65,6 +65,7 @@ def process(
         else " ".join(f["message"] for f in flags),
         "notes": notes,
         "qr_bill": prep.get("qr_bill"),
+        "qr_attempt": prep.get("qr_attempt"),
         "n_pages": prep["n_pages"],
         "models": [
             {"name": meta["model"], "role": "extraction", "prompt": meta["prompt_version"]},

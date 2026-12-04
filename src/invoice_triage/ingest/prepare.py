@@ -12,7 +12,7 @@ from pathlib import Path
 from invoice_triage.cachefile import read_cache, write_cache
 from invoice_triage.ingest.render import render_pages, text_layer
 from invoice_triage.ocr.rapid import boxes_to_lines, ocr_page
-from invoice_triage.qr.swiss import decode_all_qr, decode_qr_bill
+from invoice_triage.qr.swiss import decode_all_qr, decode_qr_bill_with_attempt
 
 CACHE = Path("data/cache/prepare")
 
@@ -24,12 +24,14 @@ def prepare(pdf_path: Path) -> dict:
         return cached
     pages = render_pages(pdf_path)
     ocr = [ocr_page(p) for p in pages]
+    qr_bill, qr_attempt = decode_qr_bill_with_attempt(pages, pdf_path)
     result = {
         "id": pdf_path.stem,
         "n_pages": len(pages),
         "size": [list(p.size) for p in pages],
         "text_layer": text_layer(pdf_path),
-        "qr_bill": decode_qr_bill(pages),
+        "qr_bill": qr_bill,
+        "qr_attempt": qr_attempt,  # which try decoded it, e.g. "page-200dpi" or "crop-p2-400dpi-clahe"
         "qr_all": decode_all_qr(pages),
         "ocr_boxes": ocr,
         "ocr_lines": [boxes_to_lines(b) for b in ocr],
