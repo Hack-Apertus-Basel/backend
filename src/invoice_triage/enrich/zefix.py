@@ -1,8 +1,8 @@
 """Check a supplier against Zefix, the Swiss central business name index (company register).
 
-Uses the official Zefix public REST API (https://www.zefix.admin.ch/ZefixPublicREST). It needs
-credentials from the Federal Office of Justice: set ZEFIX_USER and ZEFIX_PASSWORD in .env.
-Without them every check answers status "not_configured" and nothing leaves the machine.
+By default it asks the public Zefix search that www.zefix.ch itself uses (no login). With
+ZEFIX_USER and ZEFIX_PASSWORD in .env it uses the official ZefixPublicREST API instead.
+Set ZEFIX_ENABLED=false to never call Zefix (status "not_configured").
 Answers are cached in out/zefix_cache.json for 30 days, so a demo works offline once warmed.
 Only the supplier's public name or UID is sent, never invoice content.
 """
@@ -18,7 +18,9 @@ import urllib.request
 from pathlib import Path
 
 BASE = os.environ.get("ZEFIX_BASE_URL", "https://www.zefix.admin.ch/ZefixPublicREST/api/v1")
+PUBLIC = os.environ.get("ZEFIX_PUBLIC_URL", "https://www.zefix.ch/ZefixREST/api/v1")
 TTL = 30 * 24 * 3600
+ACTIVE = ("ACTIVE", "EXISTIEREND", "EXISTING")
 LEGAL_FORMS = (
     r"\b(ag|sa|sagl|gmbh|sarl|sàrl|srl|s\.?a\.?|s\.?p\.?a\.?|ltd|inc|kg|co|cie|& co|und|et|e)\b"
 )
@@ -49,11 +51,12 @@ def _company(raw: dict) -> dict:
     d = uid_digits(raw.get("uid"))
     return {
         "name": raw.get("name"),
-        "uid": fmt_uid(d) if d else raw.get("uid"),
+        "uid": fmt_uid(d) if d else (raw.get("uid") or "").strip() or None,
         "legal_form": (lf_name.get("en") or lf_name.get("de"))
         if isinstance(lf_name, dict)
         else lf_name,
         "seat": raw.get("legalSeat"),
+        "ehraid": raw.get("ehraid"),
         "status": raw.get("status"),
         "address": " ".join(
             str(x)
@@ -76,8 +79,12 @@ class Zefix:
         self.password = password if password is not None else os.environ.get("ZEFIX_PASSWORD")
 
     @property
-    def configured(self) -> bool:
+    def official(self) -> bool:
         return bool(self.user and self.password)
+
+    @property
+    def configured(self) -> bool:
+        return os.environ.get("ZEFIX_ENABLED", "true").lower() not in ("0", "false", "no")
 
     def _cache(self) -> dict:
         if self.cache_path.exists():
@@ -101,27 +108,40 @@ class Zefix:
         )
         return data, cache[key]["at"]
 
-    def _http(self, method: str, path: str, body: dict | None = None):
-        token = base64.b64encode(f"{self.user}:{self.password}".encode()).decode()
+    def _http(self, method: str, path: str, body: dict | None = None, public: bool = False):
+        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        if not public:
+            token = base64.b64encode(f"{self.user}:{self.password}".encode()).decode()
+            headers["Authorization"] = f"Basic {token}"
         req = urllib.request.Request(
-            BASE + path,
+            (PUBLIC if public else BASE) + path,
             method=method,
             data=json.dumps(body).encode() if body is not None else None,
-            headers={
-                "Authorization": f"Basic {token}",
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-            },
+            headers=headers,
         )
         try:
             with urllib.request.urlopen(req, timeout=15) as r:
                 return json.loads(r.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            if exc.code == 404:
+            if exc.code == 404:  # Zefix answers 404 when nothing matches
                 return None
             raise
 
+    def _public_search(self, name: str) -> list[dict]:
+        """The search behind www.zefix.ch: no login; 404 means no hit."""
+        data = self._http(
+            "POST",
+            "/firm/search.json",
+            {"name": name, "languageKey": "en", "maxEntries": 30, "activeOnly": False},
+            public=True,
+        )
+        rows = data.get("list", []) if isinstance(data, dict) else data or []
+        return [_company(r) for r in rows]
+
     def by_uid(self, digits: str, refresh: bool = False) -> list[dict]:
+        if not self.official:  # the public search has no UID lookup
+            return [], None
+
         def fetch():
             data = self._http("GET", f"/company/uid/CHE{digits}")
             rows = data if isinstance(data, list) else [data] if data else []
@@ -131,15 +151,17 @@ class Zefix:
 
     def by_name(self, name: str, refresh: bool = False) -> list[dict]:
         def fetch():
+            if not self.official:
+                return self._public_search(name)[:30]
             data = self._http("POST", "/company/search", {"name": name, "activeOnly": False})
-            return [_company(r) for r in (data or [])][:10]
+            return [_company(r) for r in (data or [])][:30]
 
         return self._get(f"name:{name_key(name)}", fetch, refresh)
 
     def check(self, name: str | None, uid: str | None, refresh: bool = False) -> dict:
         """Compare a supplier's name and UID with the register.
 
-        status: verified | name_differs | uid_unknown | found_by_name | not_found | inactive |
+        status: verified | name_differs | uid_differs | uid_unknown | found_by_name | not_found | inactive |
                 not_configured | unreachable
         """
         digits = uid_digits(uid)
@@ -158,19 +180,33 @@ class Zefix:
                 out["match"] = m
                 same = name_key(m["name"]) == name_key(name) if name else False
                 out["status"] = "verified" if same else "name_differs"
-                if (m.get("status") or "ACTIVE").upper() not in ("ACTIVE", "EXISTIEREND"):
+                if (m.get("status") or "ACTIVE").upper() not in ACTIVE:
                     out["status"] = "inactive"
                 return out
             if name:
                 rows, at = self.by_name(name, refresh)
                 out["checked_at"] = at
+                same_uid = [r for r in rows if digits and uid_digits(r.get("uid")) == digits]
                 exact = [r for r in rows if name_key(r["name"]) == name_key(name)]
-                out["candidates"] = rows[:5]
-                if exact:
+                out["candidates"] = [
+                    {k: v for k, v in r.items() if k != "ehraid"} for r in rows[:5]
+                ]
+                if same_uid:  # name search found the company and its UID matches
+                    out["match"] = same_uid[0]
+                    out["status"] = "verified" if exact else "name_differs"
+                elif exact:
                     out["match"] = exact[0]
-                    out["status"] = "uid_unknown" if digits else "found_by_name"
+                    if not digits:
+                        out["status"] = "found_by_name"
+                    elif uid_digits(exact[0].get("uid")):
+                        out["status"] = "uid_differs"  # same company name, another UID
+                    else:
+                        out["status"] = "uid_unknown"
                 else:
                     out["status"] = "uid_unknown" if digits else "not_found"
+                m = out["match"]
+                if m and (m.get("status") or "ACTIVE").upper() not in ACTIVE:
+                    out["status"] = "inactive"
             return out
         except LookupError:
             out["status"] = "not_configured"
