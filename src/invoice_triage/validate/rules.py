@@ -48,6 +48,7 @@ class Records:
     blacklist_names: frozenset[str]
     paid: frozenset[tuple[str, str]]  # (UID, invoice number)
     blacklist_reason: dict[str, str] = field(default_factory=dict)
+    paid_on: dict[tuple[str, str], str] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: str | Path) -> Records:
@@ -55,13 +56,14 @@ class Records:
         con.row_factory = sqlite3.Row
         vendors = {norm_uid(r["uid"]): dict(r) for r in con.execute("SELECT * FROM vendors")}
         bl = [dict(r) for r in con.execute("SELECT * FROM blacklist")]
-        paid = {
-            (norm_uid(r["uid"]), r["invoice_number"].strip())
+        paid_on = {
+            (norm_uid(r["uid"]), r["invoice_number"].strip()): r["paid_on"]
             for r in con.execute(
-                "SELECT v.uid, p.invoice_number FROM paid_invoices p "
+                "SELECT v.uid, p.invoice_number, p.paid_on FROM paid_invoices p "
                 "JOIN vendors v USING (vendor_key)"
             )
         }
+        paid = set(paid_on)
         con.close()
         reason = {norm_uid(b["uid"]): b["reason"] for b in bl}
         reason |= {compact(b["iban"]): b["reason"] for b in bl}
@@ -72,7 +74,20 @@ class Records:
             blacklist_names=frozenset(b["name"].strip().casefold() for b in bl),
             paid=frozenset(paid),
             blacklist_reason=reason,
+            paid_on=paid_on,
         )
+
+
+def _num(value) -> float | None:
+    """A number from a model answer that may be a string like "8.1" or "8.1 %"."""
+    if isinstance(value, int | float):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.replace("%", "").replace("'", "").strip())
+        except ValueError:
+            return None
+    return None
 
 
 def _get(ext: dict, *path: str):
@@ -168,13 +183,20 @@ def check_printed_arithmetic(ext: dict, rec: Records) -> bool:
     """
     extra = ext.get("_checks") or {}
     sub, tot = _get(ext, "subtotal"), _get(ext, "total")
-    vat = extra.get("vat_amount")
+    vat = _num(extra.get("vat_amount"))
     if sub is not None and tot is not None and vat is not None and abs(sub + vat - tot) > 0.05:
         return True
-    for rate, base, amount in extra.get("vat_lines") or []:
-        if None not in (rate, base, amount) and abs(base * rate / 100 - amount) > 0.05:
+    for line in extra.get("vat_lines") or []:
+        if not isinstance(line, list | tuple) or len(line) != 3:
+            continue
+        rate, base, amount = (_num(x) for x in line)
+        if None in (rate, base, amount) or base <= 0:
+            continue
+        if rate < 1:  # 0.081 written as a fraction
+            rate *= 100
+        if abs(base * rate / 100 - amount) > max(0.05, 0.002 * amount):
             return True
-    line_sum = extra.get("line_sum")
+    line_sum = _num(extra.get("line_sum"))
     return line_sum is not None and sub is not None and abs(line_sum - sub) > 0.05
 
 

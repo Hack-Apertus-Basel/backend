@@ -6,6 +6,7 @@ Leaderboard score = extraction x decision. Keep failure cases for every row in `
 | # | Date/time | Change | Model | Extraction | Decision (bal. acc.) | Product | Commit | Notes |
 |---|-----------|--------|-------|-----------|----------------------|---------|--------|-------|
 | DA5 | 2026-12-04 13:06 UTC | Rulebook v1 (R1-R11) on GROUND-TRUTH extractions, no model | none | 1.000 (GT) | 0.972 | 0.972 | this PR | Decision ceiling with a perfect reader; 13 residue all need R12 (printed VAT lines). docs/da/05_rulebook.md |
+| E1 | 2026-12-04 14:08 UTC | Pipeline v1: RapidOCR + QR bill + Apertus 70B (prompt a1-v4) + reconcile + Rulebook v1 (R1-R12) | apertus-v1-5-70b | 0.978 | 0.945 | 0.924 | fahim | first 120 train invoices (sorted ids), no few-shot, train names excluded from spelling table. Errors: docs/da/runs/train.md |
 | 0 | | Keera test: models list, 8B and 70B call, image input? | | n/a | n/a | n/a | | |
 | 1 | | Baseline: OCR + Apertus 8B, no validators | apertus-v1-5-8b | | | | | |
 | 2 | | + parsers (QR bill, Swiss numbers, dates, IBAN/UID checks) | | | | | | |
