@@ -602,9 +602,7 @@ def reconcile(
             target[key] = new
 
     if issuer.get("name"):
-        issuer["name"] = re.sub(r"\bS[âäáåa]rl\b", "Sàrl", issuer["name"]).replace(
-            "S.à rl.", "S.à r.l."
-        )
+        issuer["name"] = issuer["name"].replace("Sârl", "Sàrl").replace("S.à rl.", "S.à r.l.")
 
     # 8. Spaces and accents lost by OCR: snap to a known spelling with identical letters.
     known = dict(known or {})
