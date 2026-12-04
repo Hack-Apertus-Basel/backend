@@ -30,3 +30,4 @@ Leaderboard score = extraction x decision. Keep failure cases for every row in `
 ## Kaggle public leaderboard submissions
 | Date/time | File/commit | Public score | Selected for private? |
 |-----------|-------------|--------------|-----------------------|
+| 2026-12-04 evening (CET) | submission_E10_200f68e.csv (commit 200f68e) | **0.96680** (3rd on the public board, 1 entry) | not yet |
