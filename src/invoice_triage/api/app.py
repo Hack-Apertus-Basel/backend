@@ -9,9 +9,12 @@ Everything stays on this machine except the Apertus call (Swiss-hosted Keera gat
 
 import io
 import json
+import logging
 import os
 import re
+import threading
 import uuid
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -34,7 +37,22 @@ SPLITS = os.environ.get("API_SPLITS", "test,train,uploads").split(",")
 UPLOADS = DATA / "uploads"
 REVIEW_LOG = OUT / "review_log.jsonl"
 
-app = FastAPI(title="Invoice triage API", version="1.0")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """Build the address book in the background at start, so the first Vendors page is quick."""
+
+    def warm() -> None:
+        try:
+            _book().build()
+        except Exception:
+            logging.getLogger(__name__).exception("could not build the address book at start")
+
+    threading.Thread(target=warm, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Invoice triage API", version="1.0", lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),

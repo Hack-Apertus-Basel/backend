@@ -9,11 +9,13 @@ A field missing in the records is filled from the newest invoice that shows it, 
 (source "invoice"), so the clerk can see it is not yet confirmed in the ERP.
 """
 
+import copy
 import json
 import re
 import sqlite3
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 
 from invoice_triage.enrich.categories import GROUP, NAMES, categorise
@@ -32,7 +34,13 @@ def _ocr_text(data: Path, invoice_id: str) -> str:
     p = data / "cache" / "prepare" / f"{invoice_id}.json"
     if not p.exists():
         return ""
-    prep = json.loads(p.read_text(encoding="utf-8"))
+    return _ocr_text_file(str(p), p.stat().st_mtime_ns)
+
+
+@lru_cache(maxsize=4096)
+def _ocr_text_file(path: str, _mtime: int) -> str:
+    """OCR text of one prepared invoice; cached until the file changes (prepare files are large)."""
+    prep = json.loads(Path(path).read_text(encoding="utf-8"))
     lines = prep.get("ocr_lines") or []
     flat = []
     for page in lines:
@@ -55,6 +63,9 @@ def append_change(path: Path, change: dict) -> dict:
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(change, ensure_ascii=False) + "\n")
     return change
+
+
+_BUILT: dict[tuple, tuple[tuple, dict]] = {}
 
 
 class AddressBook:
@@ -107,7 +118,26 @@ class AddressBook:
         return categorise(_ocr_text(self.data, audit["id"]), issuer.get("name"))
 
     # ---------- build ----------
+    def _signature(self) -> tuple:
+        """Changes whenever an input of build() changes, so a cached result stays correct."""
+        files = [self.data / "elsinore.sqlite", self.changes_path, self.review_log]
+        for s in self.splits:
+            files.extend((self.out / s / "audit").glob("*.json"))
+        return tuple((str(f), f.stat().st_mtime_ns) for f in files if f.exists())
+
     def build(self) -> dict:
+        """The address book. Reading every audit and OCR file is slow, so the result is reused
+        until one of them changes."""
+        key = (str(self.data), str(self.out), tuple(self.splits))
+        sig = self._signature()
+        hit = _BUILT.get(key)
+        if hit and hit[0] == sig:
+            return copy.deepcopy(hit[1])
+        built = self._build()
+        _BUILT[key] = (sig, built)
+        return copy.deepcopy(built)
+
+    def _build(self) -> dict:
         vendors, black, paid = self._records()
         audits = self._audits()
         changes = read_changes(self.changes_path)
