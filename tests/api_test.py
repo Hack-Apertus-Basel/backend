@@ -37,6 +37,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "OUT", tmp_path / "out")
     monkeypatch.setattr(api, "DATA", tmp_path / "data")
     monkeypatch.setattr(api, "SPLITS", ["test"])
+    monkeypatch.setenv("ZEFIX_ENABLED", "false")  # tests never call Zefix
     monkeypatch.setattr(api, "REVIEW_LOG", tmp_path / "out" / "review.jsonl")
     return TestClient(api.app)
 

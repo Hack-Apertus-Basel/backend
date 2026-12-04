@@ -22,7 +22,7 @@ def test_name_key_ignores_accents_and_legal_form():
 
 def _zefix(tmp_path, answers):
     z = Zefix(tmp_path / "cache.json", user="u", password="p")
-    z._http = lambda method, path, body=None: answers[path]
+    z._http = lambda method, path, body=None, public=False: answers[path]
     return z
 
 
@@ -40,7 +40,8 @@ def test_zefix_verified_name_differs_and_found_by_name(tmp_path):
     assert found["status"] == "found_by_name" and found["match"]["uid"] == "CHE-626.912.325"
 
 
-def test_zefix_without_credentials_sends_nothing(tmp_path):
+def test_zefix_disabled_sends_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("ZEFIX_ENABLED", "false")
     z = Zefix(tmp_path / "cache.json", user="", password="")
     z._http = lambda *a, **k: (_ for _ in ()).throw(
         AssertionError("no network without credentials")
@@ -110,3 +111,21 @@ def test_address_book_fills_from_invoices_and_logs_changes(tmp_path):
     hist = book.history(e)
     assert hist[0]["kind"] == "edit" and hist[0]["new"] == "CH99"
     assert any(h["kind"] == "paid" for h in hist) and hist[-1]["kind"] == "import"
+
+
+def test_zefix_public_search_needs_no_login(tmp_path, monkeypatch):
+    monkeypatch.delenv("ZEFIX_USER", raising=False)
+    monkeypatch.delenv("ZEFIX_PASSWORD", raising=False)
+    calls = []
+
+    def http(method, path, body=None, public=False):
+        calls.append((path, public))
+        return {"list": [{"name": "Bugnon Sàrl", "uid": "CHE626912325", "status": "EXISTIEREND"}]}
+
+    z = Zefix(tmp_path / "cache.json", user="", password="")
+    z._http = http
+    assert z.check("Bugnon Sarl", "CHE-626.912.325")["status"] == "verified"
+    assert calls == [("/firm/search.json", True)]
+    assert z.check("Bugnon Sàrl", "CHE-111.222.333", refresh=True)["status"] == "uid_differs"
+    monkeypatch.setenv("ZEFIX_ENABLED", "false")
+    assert z.check("Another Firm AG", None, refresh=True)["status"] == "not_configured"
