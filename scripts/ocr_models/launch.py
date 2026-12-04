@@ -6,6 +6,7 @@
 
     python -m uv run scripts/ocr_models/launch.py zai-org/GLM-OCR --split train --limit 2     # smoke test first
     python -m uv run scripts/ocr_models/launch.py <model> --split train --ids id1,id2,...    # the phone-photo sample
+    python -m uv run scripts/ocr_models/launch.py Qwen/Qwen3-VL-8B-Instruct --split test --kind photo   # 88 test photos
     python -m uv run scripts/ocr_models/launch.py <model> --split test                       # the winner, all 200
 
 Needs HF_TOKEN in backend/.env with read access to the dataset repo (or set OCR_REPO to your own copy).
@@ -28,14 +29,19 @@ def main() -> None:
     ap.add_argument("--split", choices=["train", "test"], default="train")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--ids")
+    ap.add_argument(
+        "--kind", choices=["photo", "scan", "digital"], help="only this kind of invoice"
+    )
     ap.add_argument("--flavor", default="a10g-small")
     args = ap.parse_args()
     load_dotenv(HERE.parents[1] / ".env")
     token = os.environ.get("HF_TOKEN")
     if not token:
         raise SystemExit("HF_TOKEN is missing: add HF_TOKEN=hf_... to backend/.env")
-    extra = (["--limit", str(args.limit)] if args.limit else []) + (
-        ["--ids", args.ids] if args.ids else []
+    extra = (
+        (["--limit", str(args.limit)] if args.limit else [])
+        + (["--ids", args.ids] if args.ids else [])
+        + (["--kind", args.kind] if args.kind else [])
     )
     job = HfApi(token=token).run_uv_job(
         str(HERE / "job.py"),
