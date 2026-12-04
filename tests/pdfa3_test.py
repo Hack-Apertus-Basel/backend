@@ -22,8 +22,8 @@ def source_pdf() -> bytes:
     return out.getvalue()
 
 
-def make(**kw):
-    return pdfa3.build(binv(audit(**kw)), source_pdf(), DEBTOR)
+def make(audit_attachment=True, **kw):
+    return pdfa3.build(binv(audit(**kw)), source_pdf(), DEBTOR, audit_attachment=audit_attachment)
 
 
 def test_attachments_and_metadata():
@@ -97,7 +97,8 @@ LINES = {
 
 
 def test_lines_make_en16931():
-    r = pypdf.PdfReader(io.BytesIO(pdfa3.build(binv(audit()), source_pdf(), DEBTOR, lines=LINES)))
+    pdf = pdfa3.build(binv(audit()), source_pdf(), DEBTOR, lines=LINES, audit_attachment=True)
+    r = pypdf.PdfReader(io.BytesIO(pdf))
     t = etree.fromstring(r.attachments["factur-x.xml"][0])
     assert len(t.xpath("//ram:IncludedSupplyChainTradeLineItem", namespaces=NS)) == 2
     assert "EN 16931" in r.trailer["/Root"]["/Metadata"].get_object().get_data().decode()
@@ -118,3 +119,13 @@ def test_vat_band_needs_vat_equal_to_net_times_rate():
 
     assert vat_bands(38234.40, 39653.04) == []
     assert vat_bands(1000.0, 1081.0)[0]["vat"] == 81.0
+
+
+def test_default_is_one_attachment_only_for_french_factur_x():
+    """Factur-X platforms expect factur-x.xml alone; the audit JSON is only added on request."""
+    pdf = pdfa3.build(binv(audit()), source_pdf(), DEBTOR)
+    r = pypdf.PdfReader(io.BytesIO(pdf))
+    assert set(r.attachments) == {"factur-x.xml"}
+    assert len(r.trailer["/Root"]["/AF"]) == 1
+    assert r.trailer["/Root"]["/AF"][0].get_object()["/AFRelationship"] == "/Data"
+    assert len(r.trailer["/ID"]) == 2

@@ -85,6 +85,9 @@ def main() -> None:
             try:
                 data = pdfa3.build(inv, pdf.read_bytes(), DEBTOR, lines=lines)
                 (out / "pdfa3" / f"{inv['invoice_id']}.pdf").write_bytes(data)
+                (out / "pdfa3" / f"{inv['invoice_id']}.audit.json").write_text(
+                    json.dumps(inv, ensure_ascii=False, indent=1), encoding="utf-8"
+                )  # the audit record stays beside the PDF: a Factur-X file carries one XML only
                 built += 1
             except ValueError as exc:
                 skipped[inv["invoice_id"]] = str(exc)

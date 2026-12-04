@@ -194,9 +194,7 @@ def _flatten(pdf: bytes, dpi: int = 200) -> bytes:
     return out.getvalue()
 
 
-def _attach_json(pdf: bytes, name: str, payload: dict, basic_wl: bool = True) -> bytes:
-    w = pypdf.PdfWriter(clone_from=io.BytesIO(pdf))
-    data = json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8")
+def _audit_spec(w: pypdf.PdfWriter, name: str, data: bytes):
     stream = DecodedStreamObject()
     stream.set_data(data)
     stream.update(
@@ -226,15 +224,24 @@ def _attach_json(pdf: bytes, name: str, payload: dict, basic_wl: bool = True) ->
             }
         )
     )
+    return fname, spec
+
+
+def _finish(pdf: bytes, name: str, payload: dict, attach: bool) -> bytes:
+    """Fix the Factur-X relationship and the trailer ID; optionally embed the audit JSON as a second file."""
+    w = pypdf.PdfWriter(clone_from=io.BytesIO(pdf))
+    data = json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8")
     root = w._root_object
     names = root["/Names"]["/EmbeddedFiles"]["/Names"]
     for i in range(
         1, len(names), 2
-    ):  # drafthorse writes /Alternative for "BASIC WL"; the profile wants /Data
+    ):  # drafthorse writes /Alternative for BASIC WL; Factur-X wants /Data
         if names[i].get_object()["/F"] == "factur-x.xml":
             names[i].get_object()[NameObject("/AFRelationship")] = NameObject("/Data")
-    names.extend([fname, spec])
-    root["/AF"].get_object().append(spec)
+    if attach:
+        fname, spec = _audit_spec(w, name, data)
+        names.extend([fname, spec])
+        root["/AF"].get_object().append(spec)
     ident = ByteStringObject(
         hashlib.md5(pdf + data).digest()
     )  # ISO 19005-3 6.1.3: trailer needs /ID
@@ -245,12 +252,18 @@ def _attach_json(pdf: bytes, name: str, payload: dict, basic_wl: bool = True) ->
 
 
 def build(
-    inv: dict, source_pdf: bytes, buyer: dict, flatten: bool = False, lines: dict | None = None
+    inv: dict,
+    source_pdf: bytes,
+    buyer: dict,
+    flatten: bool = False,
+    lines: dict | None = None,
+    audit_attachment: bool = False,
 ) -> bytes:
     """invoice.json + original PDF -> PDF/A-3b bytes. Raises ValueError listing why it cannot.
 
     With reconciled `lines` (extract.lines.extract_lines) the XML is EN 16931 with every line;
-    otherwise BASIC WL (totals only)."""
+    otherwise BASIC WL (totals only). By default the PDF carries exactly ONE attachment, factur-x.xml, as
+    French/EU Factur-X platforms expect; `audit_attachment=True` adds the audit JSON as a second file."""
     p = problems(inv, lines)
     if p:
         raise ValueError("; ".join(p))
@@ -267,6 +280,4 @@ def build(
         },
     )
     audit = {**inv, "lines": lines} if lines else inv
-    return _attach_json(
-        pdf, f"{inv['invoice_id']}.audit.json", audit, basic_wl=not use_lines(lines)
-    )
+    return _finish(pdf, f"{inv['invoice_id']}.audit.json", audit, audit_attachment)
