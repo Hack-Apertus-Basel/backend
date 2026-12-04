@@ -64,7 +64,7 @@ def _evidence(invoice_id: str, ext: dict, qr: dict | None) -> dict:
     prep_path = DATA / "cache" / "prepare" / f"{invoice_id}.json"
     if not prep_path.exists():
         return {}
-    prep = json.loads(prep_path.read_text())
+    prep = json.loads(prep_path.read_text(encoding="utf-8"))
     sizes = prep.get("size") or []  # bbox is returned as fractions of the page (0..1)
     issuer, addr, pay = (
         ext.get("issuer") or {},
@@ -158,7 +158,7 @@ def list_invoices(split: str | None = None) -> list[dict]:
     rows = []
     for s in [split] if split else SPLITS:
         for p in sorted((OUT / s / "audit").glob("*.json")):
-            a = json.loads(p.read_text())
+            a = json.loads(p.read_text(encoding="utf-8"))
             rows.append(
                 {
                     "id": a["id"],
@@ -180,7 +180,7 @@ def get_invoice(invoice_id: str, request: Request) -> dict:
     path = _audit_path(invoice_id)
     if path is None:
         raise HTTPException(404, "unknown invoice")
-    return _result(json.loads(path.read_text()), request)
+    return _result(json.loads(path.read_text(encoding="utf-8")), request)
 
 
 @lru_cache(maxsize=64)
@@ -231,7 +231,9 @@ async def upload_invoice(request: Request, file: Annotated[UploadFile, File()]) 
         raise HTTPException(502, f"The pipeline could not process this file: {exc}") from exc
     out_dir = OUT / "uploads" / "audit"
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / f"{invoice_id}.json").write_text(json.dumps(audit, ensure_ascii=False, indent=1))
+    (out_dir / f"{invoice_id}.json").write_text(
+        json.dumps(audit, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
     return _result(audit, request)
 
 
@@ -241,7 +243,11 @@ def reviews(invoice_id: str) -> list[dict]:
         raise HTTPException(404, "unknown invoice")
     if not REVIEW_LOG.exists():
         return []
-    rows = [json.loads(line) for line in REVIEW_LOG.read_text().splitlines() if line.strip()]
+    rows = [
+        json.loads(line)
+        for line in REVIEW_LOG.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     rows = [r for r in rows if r.get("id") == invoice_id]
     return [
         {k: r.get(k) for k in ("action", "disposition", "note", "at", "by")} for r in reversed(rows)
@@ -262,7 +268,7 @@ def review(invoice_id: str, body: Review) -> Response:
     if body.action not in ("confirm", "override") or body.disposition not in ("pay", "not_pay"):
         raise HTTPException(422, "bad review")
     REVIEW_LOG.parent.mkdir(parents=True, exist_ok=True)
-    with REVIEW_LOG.open("a") as fh:
+    with REVIEW_LOG.open("a", encoding="utf-8") as fh:
         fh.write(
             json.dumps({"id": invoice_id, "at": datetime.now(UTC).isoformat(), **body.model_dump()})
             + "\n"

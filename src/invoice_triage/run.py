@@ -95,7 +95,7 @@ def main() -> None:
                     ],
                 }
             (out / "audit" / f"{r['id']}.json").write_text(
-                json.dumps(r, ensure_ascii=False, indent=1)
+                json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8"
             )
             results.append(r)
             if i % 20 == 0:

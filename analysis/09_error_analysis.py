@@ -27,7 +27,7 @@ def main() -> None:
     rows, lines = [], []
     for _, r in sub.iterrows():
         pred = json.loads(r.extraction)
-        audit = json.loads((run / "audit" / f"{r.id}.json").read_text())
+        audit = json.loads((run / "audit" / f"{r.id}.json").read_text(encoding="utf-8"))
         s = Scorer.score_extraction(
             InvoiceExtraction.model_validate(truth[r.id]), InvoiceExtraction.model_validate(pred)
         )
@@ -60,7 +60,7 @@ def main() -> None:
             lines.append("| " + " | ".join(str(x) for x in row) + " |")
     out = Path("docs/da/runs")
     out.mkdir(parents=True, exist_ok=True)
-    (out / f"{run.name}.md").write_text("\n".join(lines) + "\n")
+    (out / f"{run.name}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
     # Field diffs for debugging
     for rid, *_ in rows[:0]:

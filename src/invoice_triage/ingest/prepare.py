@@ -19,7 +19,7 @@ CACHE = Path("data/cache/prepare")
 def prepare(pdf_path: Path) -> dict:
     out_path = CACHE / f"{pdf_path.stem}.json"
     if out_path.exists():
-        return json.loads(out_path.read_text())
+        return json.loads(out_path.read_text(encoding="utf-8"))
     pages = render_pages(pdf_path)
     ocr = [ocr_page(p) for p in pages]
     result = {
@@ -33,7 +33,7 @@ def prepare(pdf_path: Path) -> dict:
         "ocr_lines": [boxes_to_lines(b) for b in ocr],
     }
     CACHE.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(result, ensure_ascii=False))
+    out_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     return result
 
 

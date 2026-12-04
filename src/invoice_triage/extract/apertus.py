@@ -134,7 +134,7 @@ def extract(prep: dict, model: str | None = None, variant: int = 0) -> tuple[dic
     key = hashlib.sha256(f"{PROMPT_VERSION}|{model}|{SYSTEM}|{user}".encode()).hexdigest()[:24]
     path = CACHE / f"{prep['id']}-{key}.json"  # variant is part of the prompt, so of the key
     if path.exists():
-        cached = json.loads(path.read_text())
+        cached = json.loads(path.read_text(encoding="utf-8"))
         return cached["extraction"], cached["meta"]
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
     raw = _chat(messages, model)
@@ -168,16 +168,28 @@ def extract(prep: dict, model: str | None = None, variant: int = 0) -> tuple[dic
         meta["error"] = None
     meta["raw"] = raw
     CACHE.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"extraction": ext, "meta": meta}, ensure_ascii=False))
+    path.write_text(
+        json.dumps({"extraction": ext, "meta": meta}, ensure_ascii=False), encoding="utf-8"
+    )
     return ext, meta
 
 
 _LEAVES = [
-    ("number",), ("issued_on",), ("due_on",), ("currency",), ("subtotal",), ("total",),
-    ("issuer", "name"), ("issuer", "uid"), ("issuer", "address", "street"),
-    ("issuer", "address", "house_number"), ("issuer", "address", "zip"),
-    ("issuer", "address", "city"), ("issuer", "address", "country"),
-    ("payment", "iban"), ("payment", "reference"),
+    ("number",),
+    ("issued_on",),
+    ("due_on",),
+    ("currency",),
+    ("subtotal",),
+    ("total",),
+    ("issuer", "name"),
+    ("issuer", "uid"),
+    ("issuer", "address", "street"),
+    ("issuer", "address", "house_number"),
+    ("issuer", "address", "zip"),
+    ("issuer", "address", "city"),
+    ("issuer", "address", "country"),
+    ("payment", "iban"),
+    ("payment", "reference"),
 ]
 
 

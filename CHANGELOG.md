@@ -3,6 +3,12 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 15:30 — UTF-8 file I/O on Windows
+- Every `read_text`, `write_text` and `open()` in src/, analysis/ and tests/ now passes `encoding="utf-8"`. Windows
+  defaults to cp1252, so `prepare` crashed writing OCR text with characters such as "）".
+- New `tests/encoding_test.py` fails if a text read/write without `encoding=` is added (65 tests pass).
+  No pipeline logic changed, so no score change.
+
 ## 2026-12-04 15:25 — Runs on Python 3.12, 3.13 and 3.14 (via uv)
 - Undid the 3.12 pin: `requires-python = ">=3.12"`, `.python-version` removed. pip refuses `rapidocr-onnxruntime` on
   3.13+ because of its metadata, but uv installs it and it works: identical OCR text on 5 train invoices and 64 tests

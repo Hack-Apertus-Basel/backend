@@ -220,7 +220,7 @@ def main() -> None:
     resid = flat[(y == "not_pay") & ~mat.any(axis=1)]
     false_alarms = flat[(y == "pay") & mat.any(axis=1)]
 
-    (OUT / "03_db_profile.md").write_text(db_profile(flat, rec))
+    (OUT / "03_db_profile.md").write_text(db_profile(flat, rec), encoding="utf-8")
 
     md = ["# DA5. Check matrix and Rulebook v1", ""]
     md.append(
@@ -288,7 +288,7 @@ def main() -> None:
             f"| {r.id} | {r['name']} | {r.number} | {r.subtotal} | {r.total} | "
             f"{RESIDUE_NOTES.get(r.id, 'not reviewed')} |"
         )
-    (OUT / "05_rulebook.md").write_text("\n".join(md) + "\n")
+    (OUT / "05_rulebook.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
     # Per-invoice reasons, for the UI and for error analysis.
     reasons = flat[["id", "disposition"]].assign(

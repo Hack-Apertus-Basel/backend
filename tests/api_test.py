@@ -31,7 +31,8 @@ def client(tmp_path, monkeypatch):
                 "reason": "x",
                 "models": [],
             }
-        )
+        ),
+        encoding="utf-8",
     )
     monkeypatch.setattr(api, "OUT", tmp_path / "out")
     monkeypatch.setattr(api, "DATA", tmp_path / "data")
@@ -60,7 +61,7 @@ def test_review_is_logged(client, tmp_path):
         json={"action": "override", "disposition": "pay", "note": "called vendor"},
     )
     assert r.status_code == 204
-    assert "called vendor" in (tmp_path / "out" / "review.jsonl").read_text()
+    assert "called vendor" in (tmp_path / "out" / "review.jsonl").read_text(encoding="utf-8")
     bad = client.post(
         "/invoices/doc-000000000001/review", json={"action": "x", "disposition": "pay"}
     )
