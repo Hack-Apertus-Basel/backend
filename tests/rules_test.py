@@ -159,3 +159,13 @@ def test_uid_cross_read_and_net_mismatch():
         "_checks": {"vat_amount": None, "vat_lines": [[2.6, 4574.65, 118.94], [8.1, 792.0, 64.15]]},
     }
     assert check_printed_arithmetic(ext, None)
+
+
+def test_issue_date_and_order_number():
+    from invoice_triage.normalise.reconcile import _only_order_number, issue_date_fix
+
+    text = "Basel, 02.10.2025\nOrder date 20.08.2025 · Delivery no. BL623168\nDue by 12.10.2025"
+    assert issue_date_fix("2025-08-20", text) == "2025-10-02"
+    assert issue_date_fix("2025-10-02", text) is None
+    assert _only_order_number("66732-3", "Lieferung Nr. 66732-3")
+    assert not _only_order_number("0021/2025", "Rechnung Nr. 0021/2025")
