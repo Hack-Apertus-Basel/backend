@@ -16,7 +16,7 @@ import pandas as pd
 
 from invoice_triage.decide.explain import explain
 from invoice_triage.extract.apertus import extract_vote
-from invoice_triage.ingest.prepare import nemotron_text, prepare
+from invoice_triage.ingest.prepare import NEMOTRON, nemotron_text, prepare
 from invoice_triage.normalise.known import known_spellings
 from invoice_triage.normalise.reconcile import reconcile
 from invoice_triage.validate.rules import Records, decide
@@ -74,6 +74,11 @@ def main() -> None:
         "--nvidia", action="store_true", help="also give Apertus the Nemotron Parse text"
     )
     args = ap.parse_args()
+    if args.nvidia and not any(NEMOTRON.glob(f"{args.split}/*.json")):
+        print(
+            f"WARNING: --nvidia but no NVIDIA readings in {NEMOTRON}/{args.split}/; running without them. "
+            "Fetch them with: python -m uv run scripts/nemotron/launch.py --download"
+        )
 
     rec = Records.load(DATA / "elsinore.sqlite")
     pdfs = sorted((DATA / args.split).glob("*.pdf"))

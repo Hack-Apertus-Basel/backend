@@ -46,7 +46,7 @@ Not in git: unzip the Kaggle zip into `data/` (`data/train/`, `data/test/`, `dat
 
 | make target | plain Python command |
 |---|---|
-| `make submission` | `python -m invoice_triage.ingest.prepare data/test --workers 4` then `python -m invoice_triage.run --split test --nvidia` (writes `out/test/submission.csv`; first `py -m uv run scripts/nemotron/launch.py --download` (needs `HF_TOKEN` in `.env`; `py` is the system Python where uv was installed, since the uv-made `.venv` has no pip) to fetch the NVIDIA readings, else it runs without them) |
+| `make submission` | `python -m invoice_triage.ingest.prepare data/test --workers 4` then `python -m invoice_triage.run --split test --nvidia` (writes `out/test/submission.csv`; first `deactivate`, `python -m uv run scripts/nemotron/launch.py --download`, `source .venv/Scripts/activate` (needs `HF_TOKEN` in `.env`; uv lives in the system Python, not in the uv-made `.venv`) to fetch the NVIDIA readings, else it runs without them) |
 | `make api` | `python -m uvicorn invoice_triage.api.app:app --host 0.0.0.0 --port 8000` (run the submission first) |
 | `make test` | `python -m pip install pytest httpx tabulate` once, then `python -m pytest tests` |
 | `make score PREDICTIONS=f.csv` | `python -m utils.score f.csv data/train.csv` (train predictions: `python -m invoice_triage.ingest.prepare data/train --workers 4` then `python -m invoice_triage.run --split train`) |

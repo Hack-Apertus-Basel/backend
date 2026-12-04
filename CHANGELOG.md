@@ -3,6 +3,10 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 18:55 — Warn when --nvidia finds no NVIDIA readings
+- `run --nvidia` prints a warning (with the download command) instead of silently running without them.
+- README: run the download outside the venv (`deactivate`), since uv is installed in the system Python.
+
 ## 2026-12-04 18:50 — Clearer NVIDIA download setup
 - `launch.py` says plainly when `HF_TOKEN` is missing; README notes uv must be installed in the active venv.
 
