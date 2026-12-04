@@ -3,6 +3,10 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 18:45 — fahim merged into main (PR 2); NVIDIA listed in each invoice's models
+- `main` now holds the whole pipeline (merge commit, history kept); `fahim` and `main` point to the same commit.
+- Audit/API `models` adds "NVIDIA Nemotron Parse 2.0" (second reading) when its text was used, so the UI shows it.
+
 ## 2026-12-04 17:45 — NVIDIA text as a second reading (E7), now the default for submissions
 - `run --nvidia` adds the Nemotron Parse markdown to the Apertus prompt (names/addresses from it; IBAN/reference
   digits from QR/OCR). On the 358 train invoices that had it: 0.9647 vs 0.9625 without (extraction 0.987, BA 0.977).

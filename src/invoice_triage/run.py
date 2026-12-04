@@ -52,7 +52,12 @@ def process(
             {"name": meta["model"], "role": "extraction", "prompt": meta["prompt_version"]},
             {"name": "RapidOCR PP-OCRv4 (onnxruntime)", "role": "ocr"},
             {"name": "zxing-cpp", "role": "qr"},
-        ],
+        ]
+        + (
+            [{"name": "NVIDIA Nemotron Parse 2.0", "role": "second reading"}]
+            if prep.get("nv_text")
+            else []
+        ),
         "extract_error": meta.get("error"),
     }
 
