@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pypdfium2 as pdfium
@@ -88,7 +89,15 @@ def main() -> None:
     client = OpenAI(base_url=BASE, api_key=os.environ["HF_TOKEN"], timeout=300)
 
     def work(p: str) -> str:
-        d = read_invoice(client, model, p)
+        for attempt in range(4):  # a dropped connection must not kill the whole run
+            try:
+                d = read_invoice(client, model, p)
+                break
+            except Exception as e:  # noqa: BLE001
+                print("retry", os.path.basename(p), attempt, type(e).__name__, flush=True)
+                time.sleep(5 * (attempt + 1))
+        else:
+            return "FAILED " + os.path.basename(p)
         with open(f"{out}/{d['id']}.json", "w", encoding="utf-8") as fh:
             json.dump(d, fh, ensure_ascii=False)
         return d["id"]
