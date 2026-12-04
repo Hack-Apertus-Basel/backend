@@ -34,4 +34,4 @@ Leaderboard score = extraction x decision. Keep failure cases for every row in `
 | Date/time | File/commit | Public score | Selected for private? |
 |-----------|-------------|--------------|-----------------------|
 | 2026-12-04 evening (CET) | submission_E10_200f68e.csv (commit 200f68e) | **0.96680** (3rd on the public board, 1 entry) | not yet |
-| 2026-12-04 night (CET) | second entry, file and commit not stated (probably E11/E12 from main) | **0.97763** (+0.0108; 3rd on the public board, 2 entries) | not yet |
+| 2026-12-04 night (CET) | submission_E12_16aea89.csv (commit 16aea89, Fahim, `main`) | **0.97763** (+0.0108; 3rd on the public board, 2 entries) | not yet |
