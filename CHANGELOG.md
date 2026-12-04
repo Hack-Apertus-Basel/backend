@@ -3,6 +3,14 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 19:20 — Dates, currency, delivery numbers (E10): train 0.9871 -> 0.9916
+- Issue date: when the model's date is printed only next to delivery/order/due words and one other date is
+  printed as the issue date ("Basel, 02.10.2025", "Belegdatum: ..."), that one is used.
+- Currency: set to the only currency printed (CHF/Fr. vs EUR/€), or the QR-bill currency.
+- "Lieferung Nr. 66732-3" is a delivery number, not the invoice number (missing number now refuses correctly).
+- RF references split across lines are completed from the OCR or the NVIDIA text. 1 test added (70 pass).
+- Full train: extraction 0.997 × balanced accuracy 0.995 = **0.9916**; 2 decision errors left.
+
 ## 2026-12-04 19:15 — Rule and cross-reading fixes (E9): train 0.9789 -> 0.9871
 - R12 also fires when the VAT lines add up to the total but the printed net does not match them (a doctored net).
 - A VAT figure only feeds R12 when both readers (literal OCR and NVIDIA) print it: one OCR misread

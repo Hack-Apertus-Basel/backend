@@ -73,9 +73,12 @@ def _ocr_compact(text: str) -> str:
 
 
 _ORDER_WORDS = re.compile(
-    r"(?i)order|bestell|auftrag|commande|ordine|lieferschein|delivery|livraison|consegna|ddt|bolla"
+    r"(?i)order|bestell|auftrag|commande|ordine|liefer|delivery|livraison|consegna|ddt|bolla"
 )
 _INVOICE_WORDS = re.compile(r"(?i)rechnung|invoice|facture|fattura|document|beleg|n°|nr|#")
+_ORDER_NR = re.compile(
+    r"(?i)(?:order|bestell|auftrag|liefer\w*|delivery|livraison)[\s\-]*(?:nr|n°|no|#)\.?"
+)
 
 
 def _number_printed(num: str, text: str) -> bool:
@@ -91,7 +94,8 @@ def _in_line(num: str, line: str) -> bool:
 def _only_order_number(num: str, text: str) -> bool:
     lines = [ln for ln in text.splitlines() if _in_line(num, ln)]
     return bool(lines) and all(
-        _ORDER_WORDS.search(ln) and not _INVOICE_WORDS.search(ln) for ln in lines
+        _ORDER_WORDS.search(ln) and not _INVOICE_WORDS.search(_ORDER_NR.sub(" ", ln))
+        for ln in lines
     )
 
 
@@ -252,6 +256,72 @@ def uid_cross_read(uid: str, ocr: str) -> str | None:
     return hits.pop() if len(hits) == 1 else None
 
 
+_MONTHS = {
+    m: i + 1
+    for names in (
+        "januar februar märz april mai juni juli august september oktober november dezember",
+        "janvier février mars avril mai juin juillet août septembre octobre novembre décembre",
+        "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre",
+        "january february march april may june july august september october november december",
+    )
+    for i, m in enumerate(names.split())
+}
+_DATE_RE = re.compile(
+    r"(?P<d>\d{1,2})[./](?P<m>\d{1,2})[./](?P<y>\d{4}|\d{2})\b"
+    r"|(?P<Y>\d{4})-(?P<M>\d{2})-(?P<D>\d{2})"
+    r"|(?P<dd>\d{1,2})\.?\s+(?P<mon>[A-Za-zäéûô]+)\s+(?P<yy>\d{4})"
+)
+_NOT_ISSUE = re.compile(
+    r"liefer|delivery|dispatch|versand|order|bestell|auftrag|commande|livraison|consegna|ordine|"
+    r"due|fällig|zahlbar|payable|échéance|scadenza|by \d|bis \d|leistung|period|zeitraum",
+    re.IGNORECASE,
+)
+_ISSUE = re.compile(
+    r"rechnungsdatum|belegdatum|invoice date|date of invoice|date de factur|data (della )?fattura|"
+    r"^\s*[A-ZÄÖÜ][\w .'-]{1,30},\s*(den\s+|le\s+)?\d",
+    re.IGNORECASE,
+)
+
+
+def _dates(line: str) -> list[str]:
+    out = []
+    for m in _DATE_RE.finditer(line):
+        try:
+            if m.group("d"):
+                y = int(m.group("y"))
+                y = y + 2000 if y < 100 else y
+                d, mo = int(m.group("d")), int(m.group("m"))
+            elif m.group("Y"):
+                y, mo, d = int(m.group("Y")), int(m.group("M")), int(m.group("D"))
+            else:
+                mo = _MONTHS.get(m.group("mon").lower())
+                if not mo:
+                    continue
+                y, d = int(m.group("yy")), int(m.group("dd"))
+            if 1 <= mo <= 12 and 1 <= d <= 31:
+                out.append(f"{y:04d}-{mo:02d}-{d:02d}")
+        except ValueError:
+            continue
+    return out
+
+
+def issue_date_fix(issued: str | None, text: str) -> str | None:
+    """The model sometimes takes a delivery/order date. When its date is printed only on such lines
+    and exactly one other date is printed as the issue date ('Basel, 02.10.2025', 'Belegdatum: ...'),
+    use that one."""
+    if not issued:
+        return None
+    lines = [ln for ln in text.splitlines() if _dates(ln)]
+    on = [ln for ln in lines if issued in _dates(ln)]
+    if not on or not all(_NOT_ISSUE.search(ln) for ln in on):
+        return None
+    issue = {
+        d for ln in lines if _ISSUE.search(ln) and not _NOT_ISSUE.search(ln) for d in _dates(ln)
+    }
+    issue.discard(issued)
+    return issue.pop() if len(issue) == 1 else None
+
+
 def rf_is_valid(ref: str) -> bool:
     if not re.fullmatch(r"RF\d{2}[A-Z0-9]{1,21}", ref):
         return False
@@ -266,7 +336,7 @@ def complete_rf(ref: str, text: str) -> str | None:
     m = re.search(r"\s*".join(map(re.escape, ref)), flat)
     if not m:
         return None
-    tail = re.findall(r"(?<![\dA-Z])\d{1,4}(?![\dA-Z])", flat[m.end() : m.end() + 200])
+    tail = re.findall(r"(?<![\dA-Z])\d{1,8}(?![\dA-Z])", flat[m.end() : m.end() + 200])
     hits = set()
     for k in (1, 2, 3):
         cand = ref + "".join(tail[:k])
@@ -379,7 +449,9 @@ def reconcile(
     if pay.get("reference"):
         pay["reference"] = compact(pay["reference"])
         if pay["reference"].startswith("RF") and not rf_is_valid(pay["reference"]):
-            full = complete_rf(pay["reference"], text)
+            full = complete_rf(pay["reference"], text) or complete_rf(
+                pay["reference"], prep.get("nv_text") or ""
+            )
             if full:
                 notes.append(f"reference {pay['reference']} continues on the page; {full} used")
                 pay["reference"] = full
@@ -480,6 +552,22 @@ def reconcile(
         if new and new != st:
             notes.append(f"street '{st}' -> '{new}' (house number is its own field)")
             addr["street"] = new
+
+    both = text + "\n" + (prep.get("nv_text") or "")
+    n_chf = len(re.findall(r"\bCHF\b|\bS?Fr\.", both))
+    n_eur = len(re.findall(r"\bEUR\b|€", both))
+    printed_cur = "CHF" if n_chf and not n_eur else "EUR" if n_eur and not n_chf else None
+    if qr.get("currency") in ("CHF", "EUR"):
+        printed_cur = qr["currency"]
+    if printed_cur and ext.get("currency") != printed_cur:
+        notes.append(f"currency {ext.get('currency')} -> {printed_cur} (the only currency printed)")
+        ext["currency"] = printed_cur
+    fixed = issue_date_fix(ext.get("issued_on"), both)
+    if fixed:
+        notes.append(
+            f"issued_on {ext['issued_on']} is a delivery/order date; printed issue date {fixed} used"
+        )
+        ext["issued_on"] = fixed
 
     # 7b. Printed typos the model "corrected", and accents it dropped.
     nv = prep.get("nv_text")
