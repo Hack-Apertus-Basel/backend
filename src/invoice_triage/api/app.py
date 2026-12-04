@@ -23,7 +23,9 @@ from fastapi.responses import Response
 from PIL import Image
 from pydantic import BaseModel
 
+from invoice_triage.enrich.customer import customer_vat
 from invoice_triage.ingest.render import render_pages
+from invoice_triage.normalise.reconcile import ocr_text
 from invoice_triage.validate.rules import Records
 
 DATA = Path(os.environ.get("DATA_DIR", "data"))
@@ -129,6 +131,14 @@ def _evidence(invoice_id: str, ext: dict, qr: dict | None) -> dict:
     return out
 
 
+def _customer_vat(invoice_id: str, ext: dict) -> dict:
+    prep_path = DATA / "cache" / "prepare" / f"{invoice_id}.json"
+    if not prep_path.exists():
+        return {"value": None, "ours": None}
+    prep = json.loads(prep_path.read_text(encoding="utf-8"))
+    return customer_vat(ocr_text(prep), (ext.get("issuer") or {}).get("uid"))
+
+
 def _result(audit: dict, request: Request | None = None) -> dict:
     invoice_id = audit["id"]
     n_pages = audit.get("n_pages") or 0
@@ -145,6 +155,7 @@ def _result(audit: dict, request: Request | None = None) -> dict:
         "reason": audit.get("reason"),
         "models": audit.get("models") or [],
         "notes": audit.get("notes") or [],
+        "customer_vat": _customer_vat(invoice_id, audit.get("extraction") or {}),
     }
 
 
