@@ -36,7 +36,9 @@ def main() -> None:
     )
     args = ap.parse_args()
     load_dotenv(HERE.parents[1] / ".env")
-    token = os.environ["HF_TOKEN"]
+    token = os.environ.get("HF_TOKEN")
+    if not token:
+        raise SystemExit("HF_TOKEN is missing: add HF_TOKEN=hf_... to backend/.env (the dataset is private).")
     api = HfApi(token=token)
     if args.download:
         snapshot_download(
