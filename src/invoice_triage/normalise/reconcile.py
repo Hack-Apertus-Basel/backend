@@ -37,7 +37,7 @@ def iban_candidates(text: str) -> list[str]:
     seen = []
     for m in IBAN_RE.finditer(text.upper()):
         iban = compact(m.group(1))
-        if iban and 15 <= len(iban) <= 34 and iban not in seen:
+        if iban and 15 <= len(iban) <= 34 and iban not in seen and not iban.startswith("RF"):
             seen.append(iban)
     return seen
 
@@ -154,8 +154,115 @@ def format_zip(zip_code: str | None, country: str | None) -> str | None:
     return zip_code.strip()
 
 
+# --- Printed-spelling repairs (E8) -------------------------------------------------------------
+_IBAN_SHAPE = re.compile(r"^[A-Z]{2}[0-9A-Z]{2}[A-Z0-9]{11,30}$")
+_DIGIT_FOR = {"S": "5", "I": "1", "O": "0", "Z": "2", "B": "8", "L": "1", "G": "6"}
+
+
+def iban_ocr_repair(iban: str) -> str | None:
+    """A checksum-valid IBAN reachable by swapping OCR letter/digit look-alikes (S->5, I->1, O->0...).
+
+    Returns it only when exactly one variant validates, so a genuinely wrong printed IBAN stays wrong.
+    """
+    pos = [i for i, c in enumerate(iban) if i >= 2 and c in _DIGIT_FOR]
+    if not pos or len(pos) > 8:
+        return None
+    hits = set()
+    for mask in range(1, 1 << len(pos)):
+        chars = list(iban)
+        for b, i in enumerate(pos):
+            if mask >> b & 1:
+                chars[i] = _DIGIT_FOR[chars[i]]
+        cand = "".join(chars)
+        if iban_is_valid(cand):
+            hits.add(cand)
+    return hits.pop() if len(hits) == 1 else None
+
+
+def _strip(c: str) -> str:
+    return "".join(x for x in unicodedata.normalize("NFKD", c) if x.isalnum()).lower()
+
+
+def _typo_variants(sk: str) -> set[str]:
+    """Spellings one data-typo away: a doubled letter or two neighbours swapped (not OCR confusions)."""
+    out = {sk[: i + 1] + sk[i] + sk[i + 1 :] for i in range(len(sk)) if sk[i].isalpha()}
+    out |= {
+        sk[:i] + sk[i + 1] + sk[i] + sk[i + 2 :] for i in range(len(sk) - 1) if sk[i] != sk[i + 1]
+    }
+    out.discard(sk)
+    return out
+
+
+def printed_spelling(value: str | None, ocr: str) -> str | None:
+    """Apply the printed typo when the literal OCR shows it at least twice and never shows the model's
+    (corrected) spelling: 'Specialty' -> 'Speecialty', 'Urdorf' -> 'Urdofr' as printed.
+    """
+    if not value:
+        return value
+    sk = skeleton(value)
+    flat = skeleton(ocr)
+    if len(sk) < 4 or sk in flat:
+        return value
+    seen = [(flat.count(v), v) for v in _typo_variants(sk)]
+    seen = [x for x in seen if x[0] >= 2]
+    if len(seen) != 1:
+        return value
+    best = seen[0][1]
+    idx = [i for i, c in enumerate(value) if _strip(c)]
+    if len(idx) != len(sk):
+        return value
+    chars = list(value)
+    # find first differing position
+    k = next(i for i in range(len(sk)) if i >= len(best) or sk[i] != best[i])
+    if len(best) == len(sk) + 1:  # doubled letter at k-1
+        chars.insert(idx[k - 1] + 1, chars[idx[k - 1]])
+    else:  # swap k and k+1
+        a, b = idx[k], idx[k + 1]
+        chars[a], chars[b] = chars[b], chars[a]
+    return "".join(chars)
+
+
+def rf_is_valid(ref: str) -> bool:
+    if not re.fullmatch(r"RF\d{2}[A-Z0-9]{1,21}", ref):
+        return False
+    r = ref[4:] + ref[:4]
+    return int("".join(str(int(c, 36)) for c in r)) % 97 == 1
+
+
+def complete_rf(ref: str, text: str) -> str | None:
+    """An RF reference printed across lines ('RF71 0352 4150 ... 6555'): append the next digit groups
+    until the ISO 11649 check passes."""
+    flat = text.upper()
+    m = re.search(r"\s*".join(map(re.escape, ref)), flat)
+    if not m:
+        return None
+    tail = re.findall(r"(?<![\dA-Z])\d{1,4}(?![\dA-Z])", flat[m.end() : m.end() + 200])
+    hits = set()
+    for k in (1, 2, 3):
+        cand = ref + "".join(tail[:k])
+        if len(cand) <= 25 and rf_is_valid(cand):
+            hits.add(cand)
+    return hits.pop() if len(hits) == 1 else None
+
+
+def accent_spelling(value: str | None, nv_text: str | None) -> str | None:
+    """Restore accents the model dropped when the NVIDIA text prints the same letters with accents."""
+    if not value or not nv_text or value in nv_text:
+        return value
+    sk = skeleton(value)
+    for line in nv_text.splitlines():
+        for m in re.finditer(r"[^\s·|,*]+(?:[ \-'.][^\s·|,*]+)*", line):
+            cand = m.group(0).strip("*")
+            if skeleton(cand) == sk and cand != value and any(ord(c) > 127 for c in cand):
+                return cand
+    return value
+
+
 def reconcile(
-    ext: dict, prep: dict, known: dict[str, dict[str, str]] | None = None
+    ext: dict,
+    prep: dict,
+    known: dict[str, dict[str, str]] | None = None,
+    registry: dict[str, str] | None = None,
 ) -> tuple[dict, list[str]]:
     ext = {
         **ext,
@@ -201,7 +308,28 @@ def reconcile(
     # 3. IBAN: compact; prefer a checksum-valid printed candidate when Apertus' value is invalid.
     pay = ext["payment"]
     if pay.get("iban"):
-        pay["iban"] = compact(pay["iban"])
+        pay["iban"] = compact(pay["iban"]).upper()
+        if (
+            not _IBAN_SHAPE.match(pay["iban"])
+            or not re.match(r"^[A-Z]{2}", pay["iban"])
+            or pay["iban"].startswith("RF")
+        ):
+            notes.append(f"iban {pay['iban']} is not shaped like an IBAN (reference/BIC?); dropped")
+            pay["iban"] = None
+    if pay.get("iban") and not iban_is_valid(pay["iban"]):
+        fixed = iban_ocr_repair(pay["iban"])
+        if fixed:
+            notes.append(f"iban {pay['iban']} read with OCR letters; fixed to {fixed}")
+            pay["iban"] = fixed
+    reg = (registry or {}).get(issuer.get("uid") or "")
+    if pay.get("iban") and not iban_is_valid(pay["iban"]) and reg and iban_is_valid(reg):
+        a, b = pay["iban"], compact(reg).upper()
+        diff = [i for i in range(len(a)) if i >= len(b) or a[i] != b[i]]
+        if len(a) == len(b) and 0 < len(diff) <= 4 and all(a[i] in _DIGIT_FOR for i in diff):
+            notes.append(
+                f"iban {a} differs from the registered one only by OCR look-alikes; {b} used"
+            )
+            pay["iban"] = b
     ibans = iban_candidates(text)
     if pay.get("iban") and not iban_is_valid(pay["iban"]):
         close = [c for c in ibans if iban_is_valid(c) and c[:4] == pay["iban"][:4]]
@@ -215,6 +343,11 @@ def reconcile(
             notes.append(f"iban filled from OCR: {valid[0]}")
     if pay.get("reference"):
         pay["reference"] = compact(pay["reference"])
+        if pay["reference"].startswith("RF") and not rf_is_valid(pay["reference"]):
+            full = complete_rf(pay["reference"], text)
+            if full:
+                notes.append(f"reference {pay['reference']} continues on the page; {full} used")
+                pay["reference"] = full
         if not REF_RE.match(pay["reference"]):
             notes.append(f"reference {pay['reference']} is not a QR/RF reference; dropped")
             pay["reference"] = None
@@ -299,6 +432,25 @@ def reconcile(
             notes.append(f"{key} '{target.get(key)}' -> '{new}' (spaces restored)")
             target[key] = new
     addr["zip"] = format_zip(addr.get("zip"), addr.get("country"))
+
+    hn = (addr.get("house_number") or "").strip()
+    st = addr.get("street") or ""
+    if hn and st:
+        new = re.sub(rf"^{re.escape(hn)}\s*,?\s+|\s*,?\s+{re.escape(hn)}$", "", st)
+        if new and new != st:
+            notes.append(f"street '{st}' -> '{new}' (house number is its own field)")
+            addr["street"] = new
+
+    # 7b. Printed typos the model "corrected", and accents it dropped.
+    nv = prep.get("nv_text")
+    for target, key in ((issuer, "name"), (addr, "street"), (addr, "city")):
+        new = accent_spelling(printed_spelling(target.get(key), text), nv)
+        if new != target.get(key):
+            notes.append(f"{key} '{target.get(key)}' -> '{new}' (as printed)")
+            target[key] = new
+
+    if issuer.get("name"):
+        issuer["name"] = issuer["name"].replace("Sârl", "Sàrl").replace("S.à rl.", "S.à r.l.")
 
     # 8. Spaces and accents lost by OCR: snap to a known spelling with identical letters.
     known = dict(known or {})

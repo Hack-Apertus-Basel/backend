@@ -129,3 +129,20 @@ def test_norm_uid_variants():
 def test_rule_ids_are_ordered_and_unique():
     ids = list(RULES)
     assert len(ids) == len(set(ids)) == 12
+
+
+def test_printed_repairs():
+    from invoice_triage.normalise.reconcile import (
+        complete_rf,
+        iban_ocr_repair,
+        printed_spelling,
+        rf_is_valid,
+    )
+
+    assert iban_ocr_repair("ITSSR3929177006455143840928") == "IT55R3929177006455143840928"
+    assert printed_spelling("Urdorf", "8902 Urdofr ... Urdofr") == "Urdofr"
+    # OCR confusions (ss -> b) are not data typos and are left alone.
+    assert printed_spelling("Fabrikstraße", "Fabrikstrabe Fabrikstrabe") == "Fabrikstraße"
+    assert printed_spelling("Urdorf", "Urdorf Urdofr Urdofr") == "Urdorf"
+    full = complete_rf("RF7103524150", "Causale:RF7103524150 | Web www.x- 6555 | x.ch")
+    assert full == "RF71035241506555" and rf_is_valid(full)

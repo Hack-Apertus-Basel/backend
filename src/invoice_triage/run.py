@@ -32,7 +32,12 @@ def process(
     if nvidia:  # second reader: NVIDIA Nemotron Parse output from scripts/nemotron (if present)
         prep = {**prep, "nv_text": nemotron_text(prep["id"])}
     raw, meta = extract_vote(prep, model, n=VOTES)
-    ext, notes = reconcile(raw, prep, known_spellings(include_train=include_train))
+    ext, notes = reconcile(
+        raw,
+        prep,
+        known_spellings(include_train=include_train),
+        {u: v.get("iban") for u, v in rec.vendors.items()},
+    )
     disposition, rules = decide(ext, rec)
     flags = explain(rules, ext, rec)
     scored = {k: v for k, v in ext.items() if not k.startswith("_")}
