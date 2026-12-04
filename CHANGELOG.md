@@ -3,6 +3,12 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 15:55 — NVIDIA Nemotron Parse jobs in git, resumable
+- `scripts/nemotron/job.py` (the HF Jobs script) and `scripts/nemotron/launch.py` (start/restart/status).
+- Resume: an invoice already in the dataset with all its pages is skipped; an invoice with only some pages is redone.
+  Only complete invoices are uploaded, every 2 batches (about 7 min, was every 5), with retries if the repo is busy.
+- `python -m uv run scripts/nemotron/launch.py` restarts only what is missing; `--status` shows progress.
+
 ## 2026-12-04 15:35 — Damaged cache files are redone, not fatal
 - New `invoice_triage/cachefile.py`: OCR (`data/cache/prepare/`) and Apertus (`data/cache/llm/`) cache files are
   written atomically (temp file + rename, so a crash never leaves half a file); a file that is not UTF-8 or not valid
