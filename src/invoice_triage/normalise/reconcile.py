@@ -530,7 +530,7 @@ def reconcile(
         x
         for x in lines
         if all(_to_float(v) is not None for v in x[1:])
-        and _amount_printed(_to_float(x[1]), text)
+        and _both(_to_float(x[1]))
         and _both(_to_float(x[2]))
     ]
     checks.pop("line_sum", None)
