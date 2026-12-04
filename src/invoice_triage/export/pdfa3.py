@@ -8,6 +8,7 @@ Archive format, not a bank instruction. Do not claim conformance without running
 (`verapdf --flavour 3b` for the PDF, the Factur-X schematron for the XML).
 """
 
+import hashlib
 import io
 import json
 from decimal import Decimal
@@ -22,6 +23,7 @@ from drafthorse.pdf import attach_xml
 from PIL import ImageCms
 from pypdf.generic import (
     ArrayObject,
+    ByteStringObject,
     DecodedStreamObject,
     DictionaryObject,
     NameObject,
@@ -200,7 +202,9 @@ def _attach_json(pdf: bytes, name: str, payload: dict, basic_wl: bool = True) ->
     stream.update(
         {
             NameObject("/Type"): NameObject("/EmbeddedFile"),
-            NameObject("/Subtype"): NameObject("/application#2Fjson"),
+            NameObject("/Subtype"): NameObject(
+                "/application/json"
+            ),  # pypdf escapes the slash itself
             NameObject("/Params"): DictionaryObject({NameObject("/Size"): NumberObject(len(data))}),
         }
     )
@@ -231,6 +235,10 @@ def _attach_json(pdf: bytes, name: str, payload: dict, basic_wl: bool = True) ->
             names[i].get_object()[NameObject("/AFRelationship")] = NameObject("/Data")
     names.extend([fname, spec])
     root["/AF"].get_object().append(spec)
+    ident = ByteStringObject(
+        hashlib.md5(pdf + data).digest()
+    )  # ISO 19005-3 6.1.3: trailer needs /ID
+    w._file_identifiers = ArrayObject([ident, ident])
     out = io.BytesIO()
     w.write(out)
     return out.getvalue()

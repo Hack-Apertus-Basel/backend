@@ -38,6 +38,18 @@ def test_attachments_and_metadata():
     assert json.loads(r.attachments["doc-1.audit.json"][0])["invoice_id"] == "doc-1"
 
 
+def test_veraPDF_findings_stay_fixed():
+    """veraPDF 1.28 flagged 6.1.3 (no trailer /ID) and 6.8 (MIME subtype double-escaped); both fixed."""
+    pdf = make()
+    r = pypdf.PdfReader(io.BytesIO(pdf))
+    assert len(r.trailer["/ID"]) == 2
+    assert b"#232F" not in pdf
+    subtypes = {
+        e.get_object()["/EF"]["/F"].get_object()["/Subtype"] for e in r.trailer["/Root"]["/AF"]
+    }
+    assert subtypes == {"/text/xml", "/application/json"}
+
+
 def test_vat_bases_are_net_and_sum():
     xml = pypdf.PdfReader(io.BytesIO(make())).attachments["factur-x.xml"][0]
     t = etree.fromstring(xml)
