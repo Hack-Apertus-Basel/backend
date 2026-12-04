@@ -9,7 +9,7 @@ Every change is logged in `notes` for the audit file.
 import re
 import unicodedata
 
-from invoice_triage.validate.checks import iban_is_valid
+from invoice_triage.validate.checks import iban_is_valid, uid_is_valid
 from invoice_triage.validate.rules import compact, norm_uid
 
 ELSINORE_UID = "CHE-030.006.295"
@@ -222,6 +222,36 @@ def printed_spelling(value: str | None, ocr: str) -> str | None:
     return "".join(chars)
 
 
+def _is_subsequence(short: str, long: str) -> bool:
+    it = iter(long)
+    return all(c in it for c in short)
+
+
+def uid_cross_read(uid: str, ocr: str) -> str | None:
+    """Two readers disagree on one UID digit: keep the single-digit variant of the model's UID that
+    passes the check digit and agrees with the literal OCR digits (which may have dropped one)."""
+    digits = re.sub(r"\D", "", uid)
+    frags = [
+        re.sub(r"\D", "", m.group(1))
+        for m in re.finditer(r"CHE[\s\-–.:]*([\d.,'\s]{7,16})", ocr.translate(_OCR_MAP))
+    ]
+    frags = [f for f in frags if len(f) >= 7]
+    if len(digits) != 9 or not frags:
+        return None
+    hits = set()
+    for i in range(9):
+        for d in "0123456789":
+            v = digits[:i] + d + digits[i + 1 :]
+            uid_v = f"CHE-{v[:3]}.{v[3:6]}.{v[6:]}"
+            if (
+                v != digits
+                and uid_is_valid(uid_v)
+                and any(_is_subsequence(f[:9], v) for f in frags)
+            ):
+                hits.add(uid_v)
+    return hits.pop() if len(hits) == 1 else None
+
+
 def rf_is_valid(ref: str) -> bool:
     if not re.fullmatch(r"RF\d{2}[A-Z0-9]{1,21}", ref):
         return False
@@ -301,6 +331,11 @@ def reconcile(
     if issuer.get("uid") and not STRICT_UID_RE.match(issuer["uid"]):
         notes.append(f"uid {issuer['uid']} is not a CHE number; dropped")
         issuer["uid"] = None
+    if issuer.get("uid") and not uid_is_valid(issuer["uid"]):
+        fixed = uid_cross_read(issuer["uid"], text)
+        if fixed:
+            notes.append(f"uid {issuer['uid']} fails its check digit; OCR digits give {fixed}")
+            issuer["uid"] = fixed
     if not issuer.get("uid") and cands:
         issuer["uid"] = cands[0]
         notes.append(f"uid filled from OCR: {cands[0]}")
@@ -413,13 +448,18 @@ def reconcile(
         vat = round(sum(amounts), 2)  # the model copied one rate's VAT, not the VAT total
         if not _amount_printed(vat, text):
             vat = None
-    checks["vat_amount"] = vat if vat is not None and _amount_printed(vat, text) else None
+    nv = prep.get("nv_text")
+
+    def _both(v: float) -> bool:  # printed per the literal OCR and, when present, NVIDIA too
+        return _amount_printed(v, text) and (not nv or _amount_printed(v, nv))
+
+    checks["vat_amount"] = vat if vat is not None and _both(vat) else None
     checks["vat_lines"] = [
         x
         for x in lines
         if all(_to_float(v) is not None for v in x[1:])
         and _amount_printed(_to_float(x[1]), text)
-        and _amount_printed(_to_float(x[2]), text)
+        and _both(_to_float(x[2]))
     ]
     checks.pop("line_sum", None)
     ext["_checks"] = checks

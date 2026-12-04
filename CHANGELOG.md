@@ -3,6 +3,14 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 19:15 — Rule and cross-reading fixes (E9): train 0.9789 -> 0.9871
+- R12 also fires when the VAT lines add up to the total but the printed net does not match them (a doctored net).
+- A VAT figure only feeds R12 when both readers (literal OCR and NVIDIA) print it: one OCR misread
+  (177.25 for 117.25) no longer refuses a correct invoice.
+- A UID with a bad check digit is fixed to the single one-digit variant that matches the literal OCR digits.
+- Tried and reverted: skipping R12 when net + rate × base = total (it missed 5 real refusals).
+- Full train: extraction 0.994 × balanced accuracy 0.993 = **0.9871**; 3 decision errors left. 1 test added.
+
 ## 2026-12-04 19:10 — Printed-spelling repairs (E8): train 0.9646 -> 0.9789
 - Ground truth keeps printed typos ("Speecialty", "GmbbH", "Urdofr"); Apertus and NVIDIA silently correct them.
   The literal RapidOCR text keeps them, so a doubled or swapped letter seen at least twice there (and the corrected
