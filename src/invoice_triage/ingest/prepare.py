@@ -5,6 +5,7 @@ Run: uv run python -m invoice_triage.ingest.prepare data/train [--workers 3]
 """
 
 import argparse
+import re
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -35,6 +36,20 @@ def prepare(pdf_path: Path) -> dict:
     }
     write_cache(out_path, result)
     return result
+
+
+NEMOTRON = Path("data/derived/nemotron_dl/nemotron")
+_NV_TAG = re.compile(r"<[xy]_[0-9.]+>|<class_[A-Za-z-]+>")
+
+
+def nemotron_text(doc_id: str) -> str | None:
+    """NVIDIA Nemotron Parse markdown for one invoice (layout tags removed), if a GPU job produced it."""
+    for path in NEMOTRON.glob(f"*/{doc_id}.json"):
+        data = read_cache(path)
+        if data:
+            pages = [_NV_TAG.sub("", p["raw"]).strip() for p in data["pages"]]
+            return "\n\n".join(f"--- page {i} ---\n{t}" for i, t in enumerate(pages, 1))
+    return None
 
 
 def _one(path: str) -> str:

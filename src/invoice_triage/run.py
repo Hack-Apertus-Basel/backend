@@ -16,7 +16,7 @@ import pandas as pd
 
 from invoice_triage.decide.explain import explain
 from invoice_triage.extract.apertus import extract_vote
-from invoice_triage.ingest.prepare import prepare
+from invoice_triage.ingest.prepare import nemotron_text, prepare
 from invoice_triage.normalise.known import known_spellings
 from invoice_triage.normalise.reconcile import reconcile
 from invoice_triage.validate.rules import Records, decide
@@ -25,8 +25,12 @@ DATA = Path("data")
 VOTES = 3  # Apertus readings per invoice, combined field by field
 
 
-def process(pdf: Path, rec: Records, model: str | None, include_train: bool = True) -> dict:
+def process(
+    pdf: Path, rec: Records, model: str | None, include_train: bool = True, nvidia: bool = False
+) -> dict:
     prep = prepare(pdf)
+    if nvidia:  # second reader: NVIDIA Nemotron Parse output from scripts/nemotron (if present)
+        prep = {**prep, "nv_text": nemotron_text(prep["id"])}
     raw, meta = extract_vote(prep, model, n=VOTES)
     ext, notes = reconcile(raw, prep, known_spellings(include_train=include_train))
     disposition, rules = decide(ext, rec)
@@ -61,6 +65,9 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--model", default=None)
     ap.add_argument("--out", default="out")
+    ap.add_argument(
+        "--nvidia", action="store_true", help="also give Apertus the Nemotron Parse text"
+    )
     args = ap.parse_args()
 
     rec = Records.load(DATA / "elsinore.sqlite")
@@ -74,7 +81,10 @@ def main() -> None:
 
     results = []
     with ThreadPoolExecutor(args.workers) as pool:
-        futures = {pool.submit(process, p, rec, args.model, args.split != "train"): p for p in pdfs}
+        futures = {
+            pool.submit(process, p, rec, args.model, args.split != "train", args.nvidia): p
+            for p in pdfs
+        }
         for i, fut in enumerate(futures, 1):
             p = futures[fut]
             try:

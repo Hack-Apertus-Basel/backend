@@ -81,6 +81,12 @@ def build_user_prompt(prep: dict) -> str:
         parts.append(f"=== OCR page {i} ===\n" + "\n".join(lines))
     if prep.get("text_layer"):
         parts.append("=== PDF text layer (exact) ===\n" + prep["text_layer"][:12000])
+    if prep.get("nv_text"):
+        parts.append(
+            "=== Second reading: NVIDIA Nemotron Parse (keeps spaces, accents and table layout; "
+            "trust it for names and addresses, but take digits of IBAN and reference from the QR bill "
+            "or the OCR above when they differ) ===\n" + prep["nv_text"][:12000]
+        )
     if prep.get("qr_bill"):
         parts.append(
             "=== Swiss QR-bill payload (exact) ===\n"
