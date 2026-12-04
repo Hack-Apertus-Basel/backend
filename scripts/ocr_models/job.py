@@ -45,7 +45,7 @@ PROMPT = os.environ.get("OCR_PROMPT") or (
 )
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 model_id, split = args[0], args[1]
-GUARD = "prompt-guard"  # a classifier over the readings, not a vision model
+GUARD = "guard"  # any model with "guard" in its name is a text classifier over the readings, not a vision model
 
 
 def run_stack(models: list[str]) -> None:

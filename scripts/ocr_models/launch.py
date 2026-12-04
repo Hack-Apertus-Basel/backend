@@ -4,7 +4,7 @@
 # ///
 """Start one OCR job on a Hugging Face GPU (billed to the account whose HF_TOKEN is used).
 One model, or several comma-separated models one after another on the same GPU (peak memory = the largest).
-A model named *prompt-guard* runs last as the injection guard over the readings.
+A model with "guard" in its name runs last as the injection guard over the readings.
     ... launch.py "Qwen/Qwen3-VL-8B-Instruct,<parser model>,meta-llama/Llama-Prompt-Guard-2-86M" --split test
 
     python -m uv run scripts/ocr_models/launch.py zai-org/GLM-OCR --split train --limit 2     # smoke test first
