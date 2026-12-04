@@ -9,6 +9,7 @@ score-moving change also has a row in `experiments/RESULTS.md`, and per-run erro
 - `make submission` uses `--nvidia`. `scripts/nemotron/launch.py --download` fetches the readings for all 600
   invoices (train 400, test 200 done; the OOM shard finished at batch 6). Without them it runs as before.
 - Test submission: `/mnt/project-files/submissions/submission_E7_nvidia_ffd2898.csv` (not_pay rate 0.54).
+- Full train (all 400) with NVIDIA: extraction 0.988 × balanced accuracy 0.977 = **0.9646** (E6 full: 0.9585).
 
 ## 2026-12-04 16:35 — DA10: NVIDIA Nemotron Parse vs RapidOCR on train
 - `analysis/10_nvidia_vs_ocr.py` -> `docs/da/10_nvidia_vs_ocr.md` (358 of 400 train invoices parsed so far).
