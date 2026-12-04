@@ -129,3 +129,20 @@ def test_zefix_public_search_needs_no_login(tmp_path, monkeypatch):
     assert z.check("Bugnon Sàrl", "CHE-111.222.333", refresh=True)["status"] == "uid_differs"
     monkeypatch.setenv("ZEFIX_ENABLED", "false")
     assert z.check("Another Firm AG", None, refresh=True)["status"] == "not_configured"
+
+
+def test_customer_vat_reads_labels_and_skips_the_supplier():
+    from invoice_triage.enrich.customer import customer_vat
+
+    assert customer_vat("N°TVA client:CHE-030.006.295\nIDE:CHE-626.912.325", "CHE-626.912.325") == {
+        "value": "CHE-030.006.295",
+        "ours": True,
+    }
+    text = "VAT NO.:CHE-473.299.268MWST\nYOURVATNO.:CHE-030.006.295MWST"
+    assert customer_vat(text, "CHE-473.299.268")["value"] == "CHE-030.006.295 MWST"
+    other = customer_vat("N.IVACLIENTE:CHE-116.281.710 IVA\nIVA:CHE-324.068.473", "CHE-324.068.473")
+    assert other == {"value": "CHE-116.281.710 IVA", "ours": False}
+    assert customer_vat("UID:CHE-005.891.743VAT", "CHE-005.891.743") == {
+        "value": None,
+        "ours": None,
+    }
