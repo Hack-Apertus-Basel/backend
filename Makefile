@@ -1,4 +1,4 @@
-.PHONY: help uv install download-data lint format test score eda
+.PHONY: help uv install download-data lint format test score eda api submission
 export PATH := $(HOME)/.local/bin:$(PATH)
 COMPETITION ?= hackapertus-artificialy
 GROUND_TRUTHS ?= data/train.csv
@@ -33,3 +33,10 @@ score: # score your train PREDICTIONS, against train's GROUND_TRUTHS; ONLY_SUBMI
 
 eda: # run the data analysis scripts (Part 3 playbook) and write docs/da/
 	uv run python -m analysis.05_rulebook
+
+api: # serve the triage API for the UI on port 8000 (reads out/*/audit)
+	uv run uvicorn invoice_triage.api.app:app --host 0.0.0.0 --port 8000
+
+submission: # the whole pipeline on data/test -> out/test/submission.csv
+	uv run python -m invoice_triage.ingest.prepare data/test --workers 4
+	uv run python -m invoice_triage.run --split test

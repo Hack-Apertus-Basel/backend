@@ -1,0 +1,251 @@
+"""FastAPI service for the triage UI (contract: frontend docs/api-contract.md).
+
+  uv run uvicorn invoice_triage.api.app:app --port 8000      (or: make api)
+
+It serves the audit files the pipeline wrote (out/<split>/audit/*.json), renders page images,
+runs the pipeline on an uploaded invoice, and appends human reviews to an audit log.
+Everything stays on this machine except the Apertus call (Swiss-hosted Keera gateway).
+"""
+
+import io
+import json
+import os
+import re
+import uuid
+from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from PIL import Image
+from pydantic import BaseModel
+
+from invoice_triage.ingest.render import render_pages
+from invoice_triage.validate.rules import Records
+
+DATA = Path(os.environ.get("DATA_DIR", "data"))
+OUT = Path(os.environ.get("OUT_DIR", "out"))
+SPLITS = os.environ.get("API_SPLITS", "test,train,uploads").split(",")
+UPLOADS = DATA / "uploads"
+REVIEW_LOG = OUT / "review_log.jsonl"
+
+app = FastAPI(title="Invoice triage API", version="1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def _audit_path(invoice_id: str) -> Path | None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", invoice_id):
+        return None
+    for split in SPLITS:
+        p = OUT / split / "audit" / f"{invoice_id}.json"
+        if p.exists():
+            return p
+    return None
+
+
+def _pdf_path(invoice_id: str) -> Path | None:
+    for folder in ("test", "train", "uploads"):
+        p = DATA / folder / f"{invoice_id}.pdf"
+        if p.exists():
+            return p
+    return None
+
+
+def _evidence(invoice_id: str, ext: dict, qr: dict | None) -> dict:
+    """Where each value was read: the OCR box that contains it, or the QR bill."""
+    prep_path = DATA / "cache" / "prepare" / f"{invoice_id}.json"
+    if not prep_path.exists():
+        return {}
+    prep = json.loads(prep_path.read_text())
+    sizes = prep.get("size") or []  # bbox is returned as fractions of the page (0..1)
+    issuer, addr, pay = (
+        ext.get("issuer") or {},
+        (ext.get("issuer") or {}).get("address") or {},
+        ext.get("payment") or {},
+    )
+    fields = {
+        "number": ext.get("number"),
+        "issued_on": ext.get("issued_on"),
+        "due_on": ext.get("due_on"),
+        "currency": ext.get("currency"),
+        "subtotal": ext.get("subtotal"),
+        "total": ext.get("total"),
+        "issuer.name": issuer.get("name"),
+        "issuer.uid": issuer.get("uid"),
+        "issuer.address.street": addr.get("street"),
+        "issuer.address.zip": addr.get("zip"),
+        "issuer.address.city": addr.get("city"),
+        "payment.iban": pay.get("iban"),
+        "payment.reference": pay.get("reference"),
+    }
+
+    def key(s: str) -> str:
+        return re.sub(r"[\s'’.,\-]", "", str(s)).lower()
+
+    out = {}
+    for path, value in fields.items():
+        if value is None:
+            continue
+        if isinstance(value, float):
+            needles = [key(f"{value:.2f}")]
+        elif path in ("issued_on", "due_on"):
+            y, m, d = str(value).split("-")
+            needles = [key(f"{d}.{m}.{y}"), key(f"{d}.{m}.{y[2:]}"), key(value)]
+        else:
+            needles = [key(value)]
+        hit = None
+        for page_no, boxes in enumerate(prep.get("ocr_boxes") or [], 1):
+            for b in boxes:
+                if any(n and n in key(b["text"]) for n in needles):
+                    w, h = sizes[page_no - 1] if page_no - 1 < len(sizes) else (1, 1)
+                    x0, y0, x1, y1 = b["box"]
+                    bbox = [round(x0 / w, 4), round(y0 / h, 4), round(x1 / w, 4), round(y1 / h, 4)]
+                    hit = {"text": b["text"], "page": page_no, "bbox": bbox, "source": "ocr"}
+                    break
+            if hit:
+                break
+        if hit is None and qr and path in ("payment.iban", "payment.reference", "total"):
+            qv = {
+                "payment.iban": qr.get("iban"),
+                "payment.reference": qr.get("reference"),
+                "total": qr.get("amount"),
+            }[path]
+            if (
+                qv is not None
+                and key(qv) == key(value if not isinstance(value, float) else f"{value:.2f}")
+                or (path == "total" and qv is not None and abs(qv - value) < 0.005)
+            ):
+                hit = {"text": str(qv), "page": None, "bbox": None, "source": "qr"}
+        if hit:
+            out[path] = hit
+    return out
+
+
+def _result(audit: dict, request: Request | None = None) -> dict:
+    invoice_id = audit["id"]
+    n_pages = audit.get("n_pages") or 0
+    base = str(request.base_url).rstrip("/") if request else ""
+    return {
+        "id": invoice_id,
+        "page_images": [
+            f"{base}/invoices/{invoice_id}/pages/{i}.png" for i in range(1, n_pages + 1)
+        ],
+        "extraction": audit.get("extraction") or {},
+        "evidence": _evidence(invoice_id, audit.get("extraction") or {}, audit.get("qr_bill")),
+        "flags": audit.get("flags") or [],
+        "disposition": audit.get("disposition"),
+        "reason": audit.get("reason"),
+        "models": audit.get("models") or [],
+        "notes": audit.get("notes") or [],
+    }
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.get("/invoices")
+def list_invoices(split: str | None = None) -> list[dict]:
+    rows = []
+    for s in [split] if split else SPLITS:
+        for p in sorted((OUT / s / "audit").glob("*.json")):
+            a = json.loads(p.read_text())
+            rows.append(
+                {
+                    "id": a["id"],
+                    "issuer_name": ((a.get("extraction") or {}).get("issuer") or {}).get("name"),
+                    "disposition": a.get("disposition"),
+                    "flag_count": len(a.get("flags") or []),
+                    "total": (a.get("extraction") or {}).get("total"),
+                    "currency": (a.get("extraction") or {}).get("currency"),
+                    "split": s,
+                }
+            )
+    return rows
+
+
+@app.get("/invoices/{invoice_id}")
+def get_invoice(invoice_id: str, request: Request) -> dict:
+    path = _audit_path(invoice_id)
+    if path is None:
+        raise HTTPException(404, "unknown invoice")
+    return _result(json.loads(path.read_text()), request)
+
+
+@lru_cache(maxsize=64)
+def _page_png(invoice_id: str, page: int) -> bytes:
+    pdf = _pdf_path(invoice_id)
+    if pdf is None:
+        raise HTTPException(404, "no document")
+    pages = render_pages(pdf, dpi=110)
+    if not 1 <= page <= len(pages):
+        raise HTTPException(404, "no such page")
+    buf = io.BytesIO()
+    pages[page - 1].save(buf, "PNG", optimize=True)
+    return buf.getvalue()
+
+
+@app.get("/invoices/{invoice_id}/pages/{page}.png")
+def page_image(invoice_id: str, page: int) -> Response:
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", invoice_id):
+        raise HTTPException(404, "unknown invoice")
+    return Response(_page_png(invoice_id, page), media_type="image/png")
+
+
+@lru_cache(maxsize=1)
+def _records() -> Records:
+    return Records.load(DATA / "elsinore.sqlite")
+
+
+@app.post("/invoices")
+async def upload_invoice(request: Request, file: Annotated[UploadFile, File()]) -> dict:
+    from invoice_triage.run import process  # heavy imports only when needed
+
+    raw = await file.read()
+    if len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(413, "file too large")
+    invoice_id = "up-" + uuid.uuid4().hex[:12]
+    UPLOADS.mkdir(parents=True, exist_ok=True)
+    pdf = UPLOADS / f"{invoice_id}.pdf"
+    if raw[:4] == b"%PDF":
+        pdf.write_bytes(raw)
+    else:
+        try:
+            Image.open(io.BytesIO(raw)).convert("RGB").save(pdf, "PDF", resolution=200)
+        except Exception as exc:
+            raise HTTPException(415, "send a PDF or an image") from exc
+    audit = process(pdf, _records(), None, True)
+    out_dir = OUT / "uploads" / "audit"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"{invoice_id}.json").write_text(json.dumps(audit, ensure_ascii=False, indent=1))
+    return _result(audit, request)
+
+
+class Review(BaseModel):
+    action: str
+    disposition: str
+    note: str | None = None
+
+
+@app.post("/invoices/{invoice_id}/review", status_code=204)
+def review(invoice_id: str, body: Review) -> Response:
+    if _audit_path(invoice_id) is None:
+        raise HTTPException(404, "unknown invoice")
+    if body.action not in ("confirm", "override") or body.disposition not in ("pay", "not_pay"):
+        raise HTTPException(422, "bad review")
+    REVIEW_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with REVIEW_LOG.open("a") as fh:
+        fh.write(
+            json.dumps({"id": invoice_id, "at": datetime.now(UTC).isoformat(), **body.model_dump()})
+            + "\n"
+        )
+    return Response(status_code=204)

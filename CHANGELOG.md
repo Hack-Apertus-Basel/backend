@@ -3,6 +3,14 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 14:45 — FastAPI for the UI
+- `make api` serves `GET /invoices`, `GET /invoices/{id}`, `GET /invoices/{id}/pages/{n}.png`, `POST /invoices`
+  (upload a PDF or image; runs the whole pipeline) and `POST /invoices/{id}/review` (appends to `out/review_log.jsonl`).
+- Each flag carries `code`, `rule`, `message` (why) and `fix` (how to resolve). Evidence per field gives the OCR
+  text, page and `bbox` as fractions of the page (0-1), or `source: "qr"`.
+- CORS origins via `CORS_ORIGINS` (default `*`). `make submission` runs the test pipeline end to end.
+- 3 API tests added (62 tests pass).
+
 ## 2026-12-04 14:31 — Invoice number and UID read more carefully (E4)
 - A number Apertus returns must be printed with no digit glued to it; else the QR-bill number is used, else null.
 - A number printed only next to "order"/"delivery" words is not the invoice number.
