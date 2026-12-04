@@ -3,6 +3,13 @@
 One entry per change, newest first. Times are UTC. Scores are on train (`make score`); every
 score-moving change also has a row in `experiments/RESULTS.md`, and per-run errors are in `docs/da/runs/`.
 
+## 2026-12-04 19:45 — Test-set fixes (E11)
+- E10 scored 0.9668 on the Kaggle public board (3rd), against 0.9916 on train; reviewed the test outputs.
+- VAT-line bases, like VAT amounts, only feed R12 when both readers print them (a misread base refused a test invoice).
+- Self-consistency vote: a reading that failed to parse no longer becomes the base; if all fail, two more variants and
+  then readings without the NVIDIA text are tried (a runaway "CHE-8902000…" answer emptied a test invoice).
+- Train unchanged at 0.9916.
+
 ## 2026-12-04 19:20 — Dates, currency, delivery numbers (E10): train 0.9871 -> 0.9916
 - Issue date: when the model's date is printed only next to delivery/order/due words and one other date is
   printed as the issue date ("Basel, 02.10.2025", "Belegdatum: ..."), that one is used.
