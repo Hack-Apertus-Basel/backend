@@ -39,17 +39,33 @@ limit = int(sys.argv[sys.argv.index("--limit") + 1]) if "--limit" in sys.argv el
 only = sys.argv[sys.argv.index("--ids") + 1].split(",") if "--ids" in sys.argv else None
 slug = re.sub(r"[^A-Za-z0-9]+", "-", model_id).strip("-").lower()
 
-local = snapshot_download(
-    REPO, repo_type="dataset", allow_patterns=[f"pdf/{split}/*.pdf", f"ocr/{slug}/{split}/*.json"]
-)
+LOCAL = (
+    os.environ.get("OCR_LOCAL") == "1"
+)  # run on this machine: PDFs from data/<split>, output data/derived/ocr
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+if LOCAL:
+    local, PDF_GLOB = ".", f"data/{split}/*.pdf"
+    OUT_ROOT = "data/derived/ocr"
+else:
+    local = snapshot_download(
+        REPO,
+        repo_type="dataset",
+        allow_patterns=[f"pdf/{split}/*.pdf", f"ocr/{slug}/{split}/*.json"],
+    )
+    PDF_GLOB, OUT_ROOT = f"{local}/pdf/{split}/*.pdf", "/tmp/out/ocr"
 done = {os.path.basename(p)[:-5] for p in glob.glob(f"{local}/ocr/{slug}/{split}/*.json")}
+if LOCAL:
+    done = {os.path.basename(p)[:-5] for p in glob.glob(f"{OUT_ROOT}/{slug}/{split}/*.json")}
 proc = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
 model = AutoModelForImageTextToText.from_pretrained(
-    model_id, trust_remote_code=True, dtype=torch.bfloat16, device_map="cuda"
+    model_id,
+    trust_remote_code=True,
+    dtype=torch.bfloat16 if DEVICE == "cuda" else torch.float32,
+    device_map=DEVICE,
 ).eval()
-out_dir = f"/tmp/out/ocr/{slug}/{split}"
+out_dir = f"{OUT_ROOT}/{slug}/{split}"
 os.makedirs(out_dir, exist_ok=True)
-pdfs = sorted(glob.glob(f"{local}/pdf/{split}/*.pdf"))[shard::n_shards]
+pdfs = sorted(glob.glob(PDF_GLOB))[shard::n_shards]
 if only:
     pdfs = [p for p in pdfs if os.path.basename(p)[:-4] in only]
 pdfs = [p for p in pdfs if os.path.basename(p)[:-4] not in done]
@@ -61,7 +77,7 @@ api, t0 = HfApi(), time.time()
 def read(img) -> str:
     msgs = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": PROMPT}]}]
     text = proc.apply_chat_template(msgs, add_generation_prompt=True)
-    inp = proc(text=[text], images=[img], return_tensors="pt").to("cuda")
+    inp = proc(text=[text], images=[img], return_tensors="pt").to(DEVICE)
     with torch.no_grad():
         out = model.generate(**inp, max_new_tokens=3000, do_sample=False)
     return proc.batch_decode(out[:, inp["input_ids"].shape[1] :], skip_special_tokens=True)[0]
@@ -76,7 +92,7 @@ for n, f in enumerate(pdfs, 1):
     with open(f"{out_dir}/{doc_id}.json", "w", encoding="utf-8") as fh:
         json.dump({"id": doc_id, "engine": model_id, "pages": pages}, fh, ensure_ascii=False)
     print(f"{n}/{len(pdfs)} {time.time() - t0:.0f}s", flush=True)
-    if n % 10 == 0 or n == len(pdfs):
+    if not LOCAL and (n % 10 == 0 or n == len(pdfs)):
         for attempt in range(5):
             try:
                 api.upload_folder(

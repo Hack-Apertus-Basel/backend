@@ -99,3 +99,17 @@ multilingual MDU arxiv.org/pdf/2611.14758; regolo.ai and pasqualepillitteri.it c
 - The export layer (ledger, pain.001, Bexio draft, PDF/A-3, lines) is not wired into `api/app.py`; the frontend contract has no lines/payment fields.
 - Nothing here changes `submission.csv` or the Kaggle schema.
 - Hugging Face is blocked from the cloud sandbox, so no OCR model has been run by us yet.
+
+## 8. Running everything on a WSL Ubuntu 24.04 machine (branch only, nothing goes to `main`)
+
+```
+git clone -b upgrade/layers https://github.com/Hack-Apertus-Basel/backend.git && cd backend
+scripts/wsl_run.sh setup      # uv + deps; creates .env (fill LLM_API_KEY, HF_TOKEN, LLM_NAME=apertus-v1-5-70b)
+scripts/wsl_run.sh data       # Kaggle data (needs KAGGLE_API_TOKEN) + Nemotron readings
+scripts/wsl_run.sh main       # main unchanged: out/test/submission.csv + out/test/audit/
+scripts/wsl_run.sh layers     # guard, printed check, line items, ledger, PDF/A-3 -> out/test/layers/
+scripts/wsl_run.sh ocr zai-org/GLM-OCR --limit 2    # optional local Hugging Face OCR smoke test
+```
+`run_layers` only reads main's audit files; the Kaggle `submission.csv` is untouched. Local OCR output lands in
+`data/derived/ocr/<model>/test/` and can be scored with `eval.ocr_bakeoff`. Feeding a new reading into the Apertus prompt
+needs an edit to `extract/apertus.py` (Fahim's file) and has not been done.
