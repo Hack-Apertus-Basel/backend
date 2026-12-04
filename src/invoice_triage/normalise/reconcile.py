@@ -439,7 +439,18 @@ def reconcile(
             pay["iban"] = b
     ibans = iban_candidates(text)
     if pay.get("iban") and not iban_is_valid(pay["iban"]):
+        from rapidfuzz.distance import Levenshtein
+
         close = [c for c in ibans if iban_is_valid(c) and c[:4] == pay["iban"][:4]]
+        if not close:  # the other reader printed a valid IBAN a character or two away
+            nv_ibans = iban_candidates(prep.get("nv_text") or "")
+            close = sorted(
+                {
+                    c
+                    for c in ibans + nv_ibans
+                    if iban_is_valid(c) and Levenshtein.distance(c, pay["iban"]) <= 2
+                }
+            )
         if len(close) == 1:
             notes.append(f"iban {pay['iban']} fails mod-97; printed candidate {close[0]} used")
             pay["iban"] = close[0]
@@ -591,7 +602,9 @@ def reconcile(
             target[key] = new
 
     if issuer.get("name"):
-        issuer["name"] = issuer["name"].replace("Sârl", "Sàrl").replace("S.à rl.", "S.à r.l.")
+        issuer["name"] = re.sub(r"\bS[âäáåa]rl\b", "Sàrl", issuer["name"]).replace(
+            "S.à rl.", "S.à r.l."
+        )
 
     # 8. Spaces and accents lost by OCR: snap to a known spelling with identical letters.
     known = dict(known or {})
