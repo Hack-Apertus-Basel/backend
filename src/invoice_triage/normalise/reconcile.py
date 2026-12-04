@@ -366,6 +366,7 @@ def reconcile(
 ) -> tuple[dict, list[str]]:
     ext = {
         **ext,
+        "_alt": ext.get("_alt") or {},
         "issuer": {**ext["issuer"], "address": {**ext["issuer"]["address"]}},
         "payment": {**ext["payment"]},
     }
@@ -393,6 +394,7 @@ def reconcile(
     if issuer.get("uid"):
         issuer["uid"] = norm_uid(issuer["uid"])
     cands = uid_candidates(text.translate(_OCR_MAP))
+    cands += [c for c in uid_candidates(prep.get("nv_text") or "") if c not in cands]
     if issuer.get("uid") and not STRICT_UID_RE.match(issuer["uid"]):
         fixed = norm_uid(issuer["uid"].upper().translate(_OCR_MAP).replace("CHE", "CHE"))
         if fixed and STRICT_UID_RE.match(fixed):
@@ -489,8 +491,19 @@ def reconcile(
         and not _amount_printed(tot, text)
         and not (qr.get("amount") is not None and abs(qr["amount"] - tot) < 0.005)
     ):
-        notes.append(f"total {tot} not found on the page; set to null")
-        ext["total"] = None
+        alts = [
+            t
+            for t in (ext.get("_alt") or {}).get("total", [])
+            if isinstance(t, int | float) and _amount_printed(t, text)
+        ]
+        if alts:
+            notes.append(
+                f"total {tot} not found on the page; another reading's printed {alts[0]} used"
+            )
+            ext["total"] = alts[0]
+        else:
+            notes.append(f"total {tot} not found on the page; set to null")
+            ext["total"] = None
 
     # 5. Net total: with several VAT rates the model sometimes copies one base instead of the net.
     checks = ext.get("_checks") if isinstance(ext.get("_checks"), dict) else {}
@@ -530,7 +543,7 @@ def reconcile(
         x
         for x in lines
         if all(_to_float(v) is not None for v in x[1:])
-        and _amount_printed(_to_float(x[1]), text)
+        and _both(_to_float(x[1]))
         and _both(_to_float(x[2]))
     ]
     checks.pop("line_sum", None)
@@ -592,4 +605,5 @@ def reconcile(
         if new != target.get(key):
             notes.append(f"{field} '{target.get(key)}' -> '{new}' (same letters)")
             target[key] = new
+    ext.pop("_alt", None)
     return ext, notes

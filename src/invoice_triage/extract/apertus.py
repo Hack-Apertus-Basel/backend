@@ -219,6 +219,16 @@ def extract_vote(prep: dict, model: str | None = None, n: int = 3) -> tuple[dict
     from collections import Counter
 
     readings = [extract(prep, model, variant=i) for i in range(n)]
+    ok = [r for r in readings if not r[1].get("error")]
+    if not ok:  # every reading broke (e.g. a runaway digit string): more variants, then no 2nd text
+        more = [extract(prep, model, variant=i) for i in range(n, n + 2)]
+        if prep.get("nv_text"):
+            plain = {k: v for k, v in prep.items() if k != "nv_text"}
+            more += [extract(plain, model, variant=i) for i in range(n)]
+        ok = [r for r in more if not r[1].get("error")]
+        readings = ok or readings
+    if ok and len(ok) < len(readings):  # a reading that failed to parse must not win the vote
+        readings = ok
     base = copy.deepcopy(readings[0][0])
     changed = []
     for path in _LEAVES:
@@ -228,6 +238,7 @@ def extract_vote(prep: dict, model: str | None = None, n: int = 3) -> tuple[dict
         if freq > 1 and json.loads(top) != values[0]:
             _set_leaf(base, path, json.loads(top))
             changed.append(".".join(path))
+    base["_alt"] = {"total": [r[0].get("total") for r in readings if r[0].get("total") is not None]}
     meta = dict(readings[0][1])
     meta["votes"] = n
     meta["vote_changed"] = changed
