@@ -169,3 +169,32 @@ def test_issue_date_and_order_number():
     assert issue_date_fix("2025-10-02", text) is None
     assert _only_order_number("66732-3", "Lieferung Nr. 66732-3")
     assert not _only_order_number("0021/2025", "Rechnung Nr. 0021/2025")
+
+
+def test_unprinted_total_falls_back_to_the_printed_qr_amount():
+    from invoice_triage.normalise.reconcile import reconcile
+
+    ext = {
+        "number": "00038",
+        "issued_on": "2025-11-21",
+        "due_on": "2025-12-21",
+        "currency": "CHF",
+        "issuer": {"name": "Pedrazzini Service Sagl", "address": {}, "uid": "CHE-005.891.743"},
+        "subtotal": 30865.5,
+        "total": 33365.61,  # net + VAT, computed by the model; not printed
+        "payment": {"iban": None, "reference": None},
+    }
+    prep = {
+        "ocr_lines": [
+            [
+                "Invoice 00038",
+                "SUBTOTAL 30'865.50",
+                "VAT AT 8.10% 2'500.11",
+                "AMOUNT DUE CHF 30'865.50",
+            ]
+        ],
+        "qr_bill": {"amount": 30865.5},
+    }
+    out, notes = reconcile(ext, prep)
+    assert out["total"] == 30865.5
+    assert any("QR-bill amount" in n for n in notes)
