@@ -28,6 +28,7 @@ from pydantic import BaseModel
 
 from invoice_triage.enrich.customer import customer_vat
 from invoice_triage.ingest.render import render_pages
+from invoice_triage.learn.feedback import Feedback
 from invoice_triage.normalise.reconcile import ocr_text
 from invoice_triage.validate.rules import Records
 
@@ -256,7 +257,7 @@ async def upload_invoice(request: Request, file: Annotated[UploadFile, File()]) 
         except Exception as exc:
             raise HTTPException(415, "send a PDF or an image") from exc
     try:
-        audit = process(pdf, _records(), None, True)
+        audit = process(pdf, _records(), None, True, feedback=Feedback(OUT))
     except Exception as exc:
         raise HTTPException(502, f"The pipeline could not process this file: {exc}") from exc
     out_dir = OUT / "uploads" / "audit"
@@ -284,6 +285,15 @@ def reviews(invoice_id: str) -> list[dict]:
     ]
 
 
+def _supplier_keys(invoice_id: str) -> dict:
+    path = _audit_path(invoice_id)
+    ext = json.loads(path.read_text(encoding="utf-8")).get("extraction") or {} if path else {}
+    return {
+        "uid": (ext.get("issuer") or {}).get("uid"),
+        "iban": (ext.get("payment") or {}).get("iban"),
+    }
+
+
 class Review(BaseModel):
     action: str
     disposition: str
@@ -300,9 +310,49 @@ def review(invoice_id: str, body: Review) -> Response:
     REVIEW_LOG.parent.mkdir(parents=True, exist_ok=True)
     with REVIEW_LOG.open("a", encoding="utf-8") as fh:
         fh.write(
-            json.dumps({"id": invoice_id, "at": datetime.now(UTC).isoformat(), **body.model_dump()})
+            json.dumps(
+                {
+                    "id": invoice_id,
+                    "at": datetime.now(UTC).isoformat(),
+                    **body.model_dump(),
+                    **_supplier_keys(invoice_id),  # for the feedback loop
+                }
+            )
             + "\n"
         )
+    return Response(status_code=204)
+
+
+class Correction(BaseModel):
+    field: str
+    before: str | None = None
+    after: str | None = None
+    by: str | None = None
+
+
+@app.post("/invoices/{invoice_id}/corrections", status_code=204)
+def correction(invoice_id: str, body: Correction) -> Response:
+    """A person changed an extracted field. Stored for the feedback loop (learn/feedback.py):
+    the supplier's next invoice gets it as OCR memory and as an example in Apertus's prompt."""
+    path = _audit_path(invoice_id)
+    if path is None:
+        raise HTTPException(404, "unknown invoice")
+    ext = json.loads(path.read_text(encoding="utf-8")).get("extraction") or {}
+    issuer, payment = ext.get("issuer") or {}, ext.get("payment") or {}
+    uid, iban = issuer.get("uid"), payment.get("iban")
+    if body.field == "supplier.uid" and body.after:
+        uid = body.after
+    if body.field == "payment.iban" and body.after:
+        iban = body.after
+    Feedback(OUT).record(
+        {
+            "id": invoice_id,
+            "at": datetime.now(UTC).isoformat(),
+            **body.model_dump(),
+            "uid": uid,
+            "iban": iban,
+        }
+    )
     return Response(status_code=204)
 
 
