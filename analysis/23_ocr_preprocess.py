@@ -2,8 +2,7 @@
 
 For every train invoice WITHOUT a text layer, runs RapidOCR and the Swiss QR decoder on
   raw    the 200 DPI render as today,
-  pre    preprocess() (perspective, orientation, deskew, CLAHE),
-  pre-c  preprocess() without CLAHE,
+  pre    preprocess() (perspective, orientation, deskew, CLAHE on faded pages),
 and checks whether each ground-truth field occurs in the OCR text (same normalisation as DA10).
 A stress set turns page 1 of the first --stress invoices by 90/180 degrees and tilts it by +-5 degrees,
 then compares raw and pre the same way, and also how much of the OCR text comes out in the reading
@@ -32,6 +31,9 @@ from invoice_triage.qr.swiss import decode_qr_bill
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 CACHE = DATA / "derived" / "da23"
+PRE_VERSION = (
+    2  # 1: first cut (CLAHE always, deskew from 0.3 deg, warp at photo size); 2: DA23 fixes
+)
 FIELDS = {
     "number": ("number",),
     "total": ("total",),
@@ -81,27 +83,29 @@ def read(pages: list) -> dict:
 
 
 def one(doc_id: str, stress: bool) -> dict:
+    """Readings of one invoice. The raw readings are kept across runs; pre is redone when
+    PRE_VERSION changes, so a preprocess change only costs the preprocessed OCR."""
     path = CACHE / f"{doc_id}.json"
-    cached = read_cache(path)
-    if cached is not None and (not stress or "stress" in cached):
+    cached = read_cache(path) or {}
+    if cached.get("pre_version") == PRE_VERSION and (not stress or "stress" in cached):
         return cached
-    pdf = DATA / "train" / f"{doc_id}.pdf"
-    pages = render_pages(pdf)
+    pages = render_pages(DATA / "train" / f"{doc_id}.pdf")
     pre = [preprocess(p) for p in pages]
     out = {
         "id": doc_id,
+        "pre_version": PRE_VERSION,
         "applied": [a for _, a in pre],
-        "raw": read(pages),
+        "raw": cached.get("raw") or read(pages),
         "pre": read([p for p, _ in pre]),
-        "pre-c": read([preprocess(p, use_clahe=False)[0] for p in pages]),
     }
     if stress:
         out["stress"] = {}
         for name, turn in STRESS.items():
             bent = turn(pages[0])
             fixed, applied = preprocess(bent)
+            old = (cached.get("stress") or {}).get(name) or {}
             out["stress"][name] = {
-                "raw": read([bent]),
+                "raw": old.get("raw") or read([bent]),
                 "pre": read([fixed]),
                 "applied": applied,
             }
@@ -145,13 +149,11 @@ def main() -> None:
     for r in results:
         truth = json.loads(gt.loc[r["id"], "extraction"])
         applied += r["applied"]
-        qr.append({v: r[v]["qr"] for v in ("raw", "pre", "pre-c")})
+        qr.append({v: r[v]["qr"] for v in ("raw", "pre")})
         for name, path in FIELDS.items():
             v = get(truth, path)
             if v not in (None, ""):
-                rows.append(
-                    {"field": name, **{k: seen(v, r[k]["text"]) for k in ("raw", "pre", "pre-c")}}
-                )
+                rows.append({"field": name, **{k: seen(v, r[k]["text"]) for k in ("raw", "pre")}})
         for kind, s in (r.get("stress") or {}).items():
             stress_qr.append(
                 {
@@ -183,20 +185,20 @@ def main() -> None:
         "",
         f"{len(results)} train invoices without a text layer ({len(applied)} pages). A field counts as read when its",
         "ground-truth value occurs in the RapidOCR text (case, spaces and punctuation ignored; amounts as 1234.56).",
-        "raw = 200 DPI render as before; pre = preprocess(); pre-c = preprocess() without CLAHE.",
+        "raw = 200 DPI render as before; pre = preprocess().",
         "",
         "## Real scans and photos: share of ground-truth fields found in the OCR text",
         "",
-        table(rows, ["raw", "pre", "pre-c"]).to_markdown(floatfmt=".3f"),
+        table(rows, ["raw", "pre"]).to_markdown(floatfmt=".3f"),
         "",
         (
             f"QR bill decoded: raw {qr_df.raw.sum()}/{len(qr_df)}, pre {qr_df.pre.sum()}/{len(qr_df)},"
-            f" pre-c {qr_df['pre-c'].sum()}/{len(qr_df)}, raw or pre {(qr_df.raw | qr_df.pre).sum()}/{len(qr_df)}."
+            f" raw or pre {(qr_df.raw | qr_df.pre).sum()}/{len(qr_df)}."
         ),
         "",
         (
             "Steps applied to the real pages: "
-            f"warped {int(ap_df.warped.sum())}, turned {int((ap_df.rotation != 0).sum())},"
+            f"warped {int(ap_df.warped.sum())}, CLAHE {int(ap_df.clahe.sum())}, turned {int((ap_df.rotation != 0).sum())},"
             f" deskewed {int((ap_df['skew'] != 0).sum())} (median |skew| of those"
             f" {ap_df['skew'][ap_df['skew'] != 0].abs().median():.2f} deg)."
         ),

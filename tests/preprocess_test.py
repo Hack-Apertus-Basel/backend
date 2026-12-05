@@ -12,7 +12,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from invoice_triage.ingest import prepare as prepare_mod
-from invoice_triage.ingest.preprocess import clahe, preprocess, to_source_box
+from invoice_triage.ingest.preprocess import clahe, low_contrast, preprocess, to_source_box
 from invoice_triage.ocr.rapid import boxes_to_lines, ocr_page
 
 EXPECTED = {
@@ -34,15 +34,21 @@ def _page() -> Image.Image:
     draw.text((120, 190), f"Bahnhofstrasse 12, {EXPECTED['city']}", font=font, fill="black")
     draw.text((120, 240), f"UID {EXPECTED['uid']} MWST", font=font, fill="black")
     draw.text((120, 420), f"Rechnung Nr. {EXPECTED['number']}", font=big, fill="black")
-    draw.text((120, 490), "Rechnungsdatum 12.03.2024    Zahlbar bis 11.04.2024", font=font, fill="black")
-    for i, item in enumerate(["Schreinerarbeiten Küche", "Montage vor Ort", "Material Eiche massiv"]):
+    draw.text(
+        (120, 490), "Rechnungsdatum 12.03.2024    Zahlbar bis 11.04.2024", font=font, fill="black"
+    )
+    for i, item in enumerate(
+        ["Schreinerarbeiten Küche", "Montage vor Ort", "Material Eiche massiv"]
+    ):
         draw.text((120, 620 + 60 * i), item, font=font, fill="black")
         draw.text((900, 620 + 60 * i), f"{300 + 111 * i}.00", font=font, fill="black")
     draw.line((120, 820, 1120, 820), fill="black", width=2)
     draw.text((120, 850), "Total CHF", font=big, fill="black")
     draw.text((860, 850), EXPECTED["total"], font=big, fill="black")
     draw.text((120, 1000), f"IBAN {EXPECTED['iban']}", font=font, fill="black")
-    draw.text((120, 1050), "Bitte überweisen Sie den Betrag innert 30 Tagen.", font=font, fill="black")
+    draw.text(
+        (120, 1050), "Bitte überweisen Sie den Betrag innert 30 Tagen.", font=font, fill="black"
+    )
     return page
 
 
@@ -110,11 +116,18 @@ def test_flatbed_scan_is_not_cropped(page):
 
 def test_boxes_map_back_to_the_rendered_page(page):
     turned = page.rotate(-90, expand=True)  # the page lies on its side
-    fixed, applied = preprocess(turned, use_clahe=False)
+    _, applied = preprocess(turned, use_clahe=False)
     # a box near the top-left of the upright page is near the top-right of the turned render
-    x0, y0, x1, y1 = to_source_box([100, 100, 300, 150], applied["matrix"])
+    x0, y0, _, y1 = to_source_box([100, 100, 300, 150], applied["matrix"])
     assert x0 > turned.width - 200 and y0 > 90 and y1 < 310
     assert to_source_box([1, 2, 3, 4], None) == [1, 2, 3, 4]
+
+
+def test_clahe_only_on_faded_pages(page):
+    assert not low_contrast(np.asarray(page))
+    assert low_contrast(np.asarray(_faded(page)))
+    assert preprocess(page)[1]["clahe"] is False
+    assert preprocess(_faded(page))[1]["clahe"] is True
 
 
 def test_clahe_keeps_size_and_raises_contrast(page):

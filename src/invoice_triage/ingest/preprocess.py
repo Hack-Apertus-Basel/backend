@@ -4,7 +4,7 @@ Only for pages without a text layer. Steps, in order:
 1. perspective: find the sheet of paper on a darker background and warp it to a flat rectangle;
 2. orientation: turn pages whose text runs vertically (90/270) or upside down (180);
 3. deskew: straighten a small tilt measured from the detected text lines;
-4. contrast: CLAHE on the luminance channel.
+4. contrast: CLAHE on the luminance channel, for faded pages only.
 
 Orientation and skew come from RapidOCR's own text detector and 0/180 angle classifier,
 so no new model is added. preprocess() returns the cleaned image and a record of what it did,
@@ -20,7 +20,9 @@ import numpy as np
 from PIL import Image
 
 MAX_SKEW = 10.0  # degrees; larger tilts are left alone (likely a layout feature, not a tilt)
-MIN_SKEW = 0.3  # degrees; smaller tilts are not worth an interpolation pass
+MIN_SKEW = 1.0  # degrees; smaller tilts cost OCR more in blur than they gain (DA23)
+LOW_CONTRAST = 120  # CLAHE only when the 1st-99th percentile luminance range is below this
+MIN_LINES_180 = 8  # text lines the angle classifier needs before a page is turned upside down
 DET_SIDE = 1280  # long side used for text detection when measuring orientation and skew
 
 
@@ -87,10 +89,16 @@ def find_page_quad(rgb: np.ndarray) -> np.ndarray | None:
 
 
 def warp_page(rgb: np.ndarray, quad: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Warp the quadrilateral to a flat rectangle of its average side lengths; also the 3x3 matrix."""
+    """Warp the quadrilateral to a flat rectangle; also the 3x3 matrix.
+
+    The rectangle keeps the page's proportions but is scaled up to the frame's height, so small
+    print (footer UIDs) keeps the pixel height it had in the render instead of shrinking.
+    """
     tl, tr, br, bl = quad
-    width = round((np.linalg.norm(tr - tl) + np.linalg.norm(br - bl)) / 2)
-    height = round((np.linalg.norm(bl - tl) + np.linalg.norm(br - tr)) / 2)
+    width = (np.linalg.norm(tr - tl) + np.linalg.norm(br - bl)) / 2
+    height = (np.linalg.norm(bl - tl) + np.linalg.norm(br - tr)) / 2
+    grow = min(2.0, max(1.0, rgb.shape[0] / height))
+    width, height = round(width * grow), round(height * grow)
     target = np.array(
         [[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]], np.float32
     )
@@ -146,7 +154,9 @@ def upside_down(small: np.ndarray, boxes: list[np.ndarray]) -> bool:
         (b for b in boxes if _box_geometry(b)[0] >= 3 * _box_geometry(b)[1]),
         key=lambda b: -_box_geometry(b)[0],
     )[:40]
-    if len(lines) < 3:
+    if (
+        len(lines) < MIN_LINES_180
+    ):  # a sparse page (a footer and a few lines) is too easy to misread
         return False
     crops = engine.get_crop_img_list(small, [np.asarray(b, np.float32) for b in lines])
     _, results, _ = engine.text_cls(crops)
@@ -154,7 +164,7 @@ def upside_down(small: np.ndarray, boxes: list[np.ndarray]) -> bool:
     for (label, score), box in zip(results, lines):
         if label in weights:
             weights[label] += score * _box_geometry(box)[0]
-    return weights["180"] > 1.5 * weights["0"]
+    return weights["180"] > 3 * weights["0"]
 
 
 def skew_angle(boxes: list[np.ndarray]) -> float:
@@ -214,6 +224,13 @@ def rotate_bound(rgb: np.ndarray, angle: float) -> tuple[np.ndarray, np.ndarray]
     return turned, np.vstack([matrix, [0, 0, 1]])
 
 
+def low_contrast(rgb: np.ndarray) -> bool:
+    """True for a faded page: dark print and paper are close in luminance."""
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    low, high = np.percentile(gray[::4, ::4], [1, 99])
+    return high - low < LOW_CONTRAST
+
+
 def clahe(rgb: np.ndarray, clip: float = 2.0, tile: int = 8) -> np.ndarray:
     """Local contrast boost on the L channel; colours stay as they are."""
     lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
@@ -250,7 +267,11 @@ def to_source_box(box: list[float], matrix: list | None) -> list[float]:
 
 
 def preprocess(image: Image.Image, use_clahe: bool = True) -> tuple[Image.Image, dict]:
-    """The cleaned page and what was applied: {rotation, skew, warped, clahe}."""
+    """The cleaned page and what was applied: {rotation, skew, warped, clahe, matrix}.
+
+    use_clahe allows the contrast step; it only runs on faded pages (on normal scans it dropped
+    faint footer lines in DA23).
+    """
     rgb = np.asarray(image.convert("RGB"))
     done = Applied()
     total = np.eye(3)
@@ -282,7 +303,7 @@ def preprocess(image: Image.Image, use_clahe: bool = True) -> tuple[Image.Image,
         total = step @ total
         done.skew = round(angle, 2)
 
-    if use_clahe:
+    if use_clahe and low_contrast(rgb):
         rgb = clahe(rgb)
         done.clahe = True
 
