@@ -55,3 +55,4 @@ def test_vat_guard_needs_the_amount_as_one_printed_number():
     assert _amount_token_printed(4714.13, "8.1%58'199.104'714.13")  # OCR glued neighbours
     assert _amount_token_printed(58199.10, "Netto 58.199,10 EUR")
     assert _amount_token_printed(58199.10, "Netto 58 199.10")
+    assert _amount_token_printed(65905.00, "TVA A 8,1% SUR 65.905.00 5.338,31")

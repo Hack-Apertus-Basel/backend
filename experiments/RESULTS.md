@@ -32,6 +32,7 @@ Leaderboard score = extraction x decision. Keep failure cases for every row in `
 | 4 | | + decision model on validator flags | | | | | | |
 | 5 | | 70B instead of 8B | apertus-v1-5-70b | | | | | |
 | 6 | | + few-shot examples from train folds | | | | | | |
+| E14 | 2026-12-05 10:20 UTC | Reconcile guards: VAT figures for R12 must be printed as one number (not digits joined across the page); an unprinted total falls back to the printed QR-bill amount instead of null | Apertus 70B (cached) | not measured on train (train cache not available in this run) | not measured on train | - | claude/vat-guard | Test split, same LLM cache, no NVIDIA text: 0 decisions changed; 2 totals now filled (doc-3c6a3e928c3d 30865.5, doc-77babbf11c7c 505.0), both equal to E12's. Found from false flags in the UI (Pedrazzini 'total missing'). |
 
 ## Kaggle public leaderboard submissions
 | Date/time | File/commit | Public score | Selected for private? |

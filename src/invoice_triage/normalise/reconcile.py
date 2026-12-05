@@ -128,6 +128,7 @@ def _amount_printed(value: float, text: str) -> bool:
 _AMOUNT_RE = re.compile(
     r"\d{1,3}(?:['’\u00a0 .]\d{3})+,\d{2}"  # 58.199,10 (decimal comma)
     r"|\d{1,3}(?:['’\u00a0 ,]\d{3})+\.\d{2}"  # 58'199.10, 58,199.10 (decimal point)
+    r"|\d{1,3}(?:['’\u00a0 .,]\d{3})+[.,]\d{2}"  # 65.905.00 (OCR turned the comma into a dot)
     r"|\d+[.,]\d{2}"  # 58199.10
 )
 
