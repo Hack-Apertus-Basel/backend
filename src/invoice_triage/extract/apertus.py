@@ -17,6 +17,7 @@ from openai import OpenAI
 from pydantic import ValidationError
 
 from invoice_triage.cachefile import read_cache, write_cache
+from invoice_triage.extract.fewshot import FEWSHOT_VERSION
 from utils.models import InvoiceExtraction
 
 CACHE = Path("data/cache/llm")
@@ -132,10 +133,18 @@ def _chat(messages: list[dict], model: str) -> str:
     return ""
 
 
-def extract(prep: dict, model: str | None = None, variant: int = 0) -> tuple[dict, dict]:
-    """Returns (extraction dict valid for the schema, plus `_checks`; meta with raw output)."""
+def extract(
+    prep: dict, model: str | None = None, variant: int = 0, hints: str | None = None
+) -> tuple[dict, dict]:
+    """Returns (extraction dict valid for the schema, plus `_checks`; meta with raw output).
+
+    `hints`: same-vendor layout hints (extract/fewshot.py). They are part of the prompt, so of the
+    cache key; without hints the prompt and the key are exactly the zero-shot ones.
+    """
     model = model or _model()
     user = build_user_prompt(prep)
+    if hints:
+        user += "\n\n" + hints
     if variant:
         user += f"\n\n(independent reading #{variant + 1})"
     key = hashlib.sha256(f"{PROMPT_VERSION}|{model}|{SYSTEM}|{user}".encode()).hexdigest()[:24]
@@ -145,7 +154,8 @@ def extract(prep: dict, model: str | None = None, variant: int = 0) -> tuple[dic
         return cached["extraction"], cached["meta"]
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
     raw = _chat(messages, model)
-    meta = {"model": model, "prompt_version": PROMPT_VERSION, "attempts": 1, "error": None}
+    version = PROMPT_VERSION + (f"+{FEWSHOT_VERSION}" if hints else "")
+    meta = {"model": model, "prompt_version": version, "attempts": 1, "error": None}
     ext = None
     for attempt in range(2):
         try:
@@ -209,7 +219,9 @@ def _set_leaf(d: dict, path: tuple, value) -> None:
     d[path[-1]] = value
 
 
-def extract_vote(prep: dict, model: str | None = None, n: int = 3) -> tuple[dict, dict]:
+def extract_vote(
+    prep: dict, model: str | None = None, n: int = 3, hints: str | None = None
+) -> tuple[dict, dict]:
     """Self-consistency: n independent readings, field-by-field majority (ties: first reading).
 
     The gateway is not fully deterministic even at temperature 0 (about 10 % of dates differ
@@ -218,13 +230,13 @@ def extract_vote(prep: dict, model: str | None = None, n: int = 3) -> tuple[dict
     import copy
     from collections import Counter
 
-    readings = [extract(prep, model, variant=i) for i in range(n)]
+    readings = [extract(prep, model, variant=i, hints=hints) for i in range(n)]
     ok = [r for r in readings if not r[1].get("error")]
     if not ok:  # every reading broke (e.g. a runaway digit string): more variants, then no 2nd text
-        more = [extract(prep, model, variant=i) for i in range(n, n + 2)]
+        more = [extract(prep, model, variant=i, hints=hints) for i in range(n, n + 2)]
         if prep.get("nv_text"):
             plain = {k: v for k, v in prep.items() if k != "nv_text"}
-            more += [extract(plain, model, variant=i) for i in range(n)]
+            more += [extract(plain, model, variant=i, hints=hints) for i in range(n)]
         ok = [r for r in more if not r[1].get("error")]
         readings = ok or readings
     if ok and len(ok) < len(readings):  # a reading that failed to parse must not win the vote

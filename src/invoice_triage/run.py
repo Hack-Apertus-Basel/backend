@@ -16,6 +16,7 @@ import pandas as pd
 
 from invoice_triage.decide.explain import explain
 from invoice_triage.extract.apertus import extract_vote
+from invoice_triage.extract.fewshot import N_FOLDS, FewShot, fold_of
 from invoice_triage.ingest.prepare import NEMOTRON, nemotron_text, prepare
 from invoice_triage.normalise.known import known_spellings
 from invoice_triage.normalise.reconcile import reconcile
@@ -25,13 +26,25 @@ DATA = Path("data")
 VOTES = 3  # Apertus readings per invoice, combined field by field
 
 
+def _train_prep(doc_id: str) -> dict | None:
+    """Prepared OCR of a train invoice, for few-shot hints (prepares it if not cached yet)."""
+    pdf = DATA / "train" / f"{doc_id}.pdf"
+    return prepare(pdf) if pdf.exists() else None
+
+
 def process(
-    pdf: Path, rec: Records, model: str | None, include_train: bool = True, nvidia: bool = False
+    pdf: Path,
+    rec: Records,
+    model: str | None,
+    include_train: bool = True,
+    nvidia: bool = False,
+    fewshot: FewShot | None = None,
 ) -> dict:
     prep = prepare(pdf)
     if nvidia:  # second reader: NVIDIA Nemotron Parse output from scripts/nemotron (if present)
         prep = {**prep, "nv_text": nemotron_text(prep["id"])}
-    raw, meta = extract_vote(prep, model, n=VOTES)
+    hints, fewshot_info = fewshot.hints_for(prep) if fewshot else (None, None)
+    raw, meta = extract_vote(prep, model, n=VOTES, hints=hints)
     ext, notes = reconcile(
         raw,
         prep,
@@ -64,6 +77,7 @@ def process(
             else []
         ),
         "extract_error": meta.get("error"),
+        "fewshot": fewshot_info,
     }
 
 
@@ -78,6 +92,17 @@ def main() -> None:
     ap.add_argument(
         "--nvidia", action="store_true", help="also give Apertus the Nemotron Parse text"
     )
+    ap.add_argument(
+        "--fewshot",
+        action="store_true",
+        help="add layout hints from same-vendor train invoices (on train: other folds only)",
+    )
+    ap.add_argument(
+        "--fold",
+        type=int,
+        default=None,
+        help=f"train only: run just this held-out fold (0-{N_FOLDS - 1}, hash of the id)",
+    )
     args = ap.parse_args()
     if args.nvidia and not any(NEMOTRON.glob(f"{args.split}/*.json")):
         print(
@@ -89,15 +114,18 @@ def main() -> None:
     pdfs = sorted((DATA / args.split).glob("*.pdf"))
     if args.ids:
         pdfs = [p for p in pdfs if p.stem in set(args.ids)]
+    if args.fold is not None:
+        pdfs = [p for p in pdfs if fold_of(p.stem) == args.fold]
     if args.limit:
         pdfs = pdfs[: args.limit]
+    fewshot = FewShot.load(DATA, args.split, _train_prep) if args.fewshot else None
     out = Path(args.out) / args.split
     (out / "audit").mkdir(parents=True, exist_ok=True)
 
     results = []
     with ThreadPoolExecutor(args.workers) as pool:
         futures = {
-            pool.submit(process, p, rec, args.model, args.split != "train", args.nvidia): p
+            pool.submit(process, p, rec, args.model, args.split != "train", args.nvidia, fewshot): p
             for p in pdfs
         }
         for i, fut in enumerate(futures, 1):
