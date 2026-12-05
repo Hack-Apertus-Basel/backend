@@ -97,7 +97,7 @@ def test_scoring_path_never_imports_the_correction_store():
     """The leaderboard file must not read human edits: no scoring or submission module imports local/."""
     offenders = []
     for path in SRC.rglob("*.py"):
-        if "local" in path.parts:
+        if "local" in path.parts or path.name == "demo_app.py":  # the demo server may use the store
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             names = (
@@ -107,6 +107,8 @@ def test_scoring_path_never_imports_the_correction_store():
                 if isinstance(node, ast.ImportFrom)
                 else []
             )
-            if any(n.startswith("invoice_triage.local") for n in names):
+            if any(
+                n.startswith(("invoice_triage.local", "invoice_triage.demo_app")) for n in names
+            ):
                 offenders.append(str(path))
     assert offenders == []
