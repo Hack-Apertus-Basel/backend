@@ -17,10 +17,12 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from invoice_triage.api import app as main_api
+from invoice_triage.decide.explain import explain
 from invoice_triage.export import ledger, pdfa3
-from invoice_triage.export.invoice import PaymentBlocked, approve_payment, build
+from invoice_triage.export.invoice import HARD_BLOCKS, PaymentBlocked, approve_payment, build
 from invoice_triage.export.pain001 import DEBTOR
 from invoice_triage.local.store import CorrectionStore
+from invoice_triage.validate.rules import decide
 
 router = APIRouter(prefix="/layers", tags=["layers"])
 _store: CorrectionStore | None = None
@@ -40,9 +42,45 @@ def _audit(invoice_id: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _revalidate(extraction: dict) -> tuple[str, list[dict]]:
+    """Run the rulebook again on corrected fields: (disposition, flags)."""
+    rec = main_api._records()
+    disposition, rules = decide(extraction, rec)
+    return disposition, explain(rules, extraction, rec)
+
+
+def _corrected(invoice_id: str) -> dict:
+    """The audit with the human's confirmed edits pinned in and the rulebook re-run on them.
+
+    Hard blocks (blacklisted vendor, already paid, injection) found on what the invoice printed
+    stay, even when an edit would clear them: a correction can fix a misread digit, it must not
+    be a way around a block. The scored submission never goes through here.
+    """
+    audit = _audit(invoice_id)
+    fixed, locked = store().apply_locks(invoice_id, audit.get("extraction") or {})
+    if not locked:
+        return audit
+    disposition, flags = _revalidate(fixed)
+    codes = {f["code"] for f in flags}
+    kept = [f for f in audit.get("flags") or [] if f.get("code") in HARD_BLOCKS - codes]
+    flags = flags + kept
+    if kept:
+        disposition = "not_pay"
+    return {
+        **audit,
+        "extraction": fixed,
+        "disposition": disposition,
+        "flags": flags,
+        "human_corrected": locked,
+    }
+
+
 def _invoice(invoice_id: str) -> dict:
     pdf = main_api._pdf_path(invoice_id)
-    return build(_audit(invoice_id), source_file=pdf.name if pdf else None)
+    audit = _corrected(invoice_id)
+    inv = build(audit, source_file=pdf.name if pdf else None)
+    inv["corrections"] = audit.get("human_corrected", [])
+    return inv
 
 
 @router.get("/invoices/{invoice_id}/invoice.json")
