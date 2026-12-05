@@ -109,7 +109,12 @@ class Zefix:
         return data, cache[key]["at"]
 
     def _http(self, method: str, path: str, body: dict | None = None, public: bool = False):
-        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        headers = {
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            # Some public endpoints refuse Python's default agent string.
+            "User-Agent": "Mozilla/5.0 (compatible; Paytime invoice check)",
+        }
         if not public:
             token = base64.b64encode(f"{self.user}:{self.password}".encode()).decode()
             headers["Authorization"] = f"Basic {token}"
