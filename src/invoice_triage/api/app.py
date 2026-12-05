@@ -161,6 +161,7 @@ def _result(audit: dict, request: Request | None = None) -> dict:
     invoice_id = audit["id"]
     n_pages = audit.get("n_pages") or 0
     base = str(request.base_url).rstrip("/") if request else ""
+    customer = _customer_vat(invoice_id, audit.get("extraction") or {})
     return {
         "id": invoice_id,
         "page_images": [
@@ -173,7 +174,11 @@ def _result(audit: dict, request: Request | None = None) -> dict:
         "reason": audit.get("reason"),
         "models": audit.get("models") or [],
         "notes": audit.get("notes") or [],
-        "customer_vat": _customer_vat(invoice_id, audit.get("extraction") or {}),
+        "customer_uid": {
+            "value": customer["value"].split()[0] if customer["value"] else None,
+            "ours": customer["ours"],
+        },
+        "customer_vat": customer,
     }
 
 

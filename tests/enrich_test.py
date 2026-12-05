@@ -148,6 +148,15 @@ def test_customer_vat_reads_labels_and_skips_the_supplier():
     }
 
 
+def test_customer_vat_prefers_labelled_customer_over_unlabelled_elsinore_uid():
+    from invoice_triage.enrich.customer import customer_vat
+
+    assert customer_vat("CHE-030.006.295 MWST\nCustomer UID: CHE-116.281.710 IVA") == {
+        "value": "CHE-116.281.710 IVA",
+        "ours": False,
+    }
+
+
 def _vendor_with_history():
     paid = [
         {
