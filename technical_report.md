@@ -4,9 +4,8 @@
 - **Challenge:** To Pay, or Not to Pay, that is the question
 - **Event:** Hack Apertus Basel, 4-5 December 2026
 - **Team:** [placeholder] — Tomas Strnadel, Daria Horica, Reazul Islam Fahim, Alaa TAHAREDDINE-SALATHE
-- **Repository:** https://github.com/Hack-Apertus-Basel/backend — submitted commit: `main` at `ffdc799` plus this report (pull request #48)
-- **Demo:** demo video submitted with the entry
-- **Kaggle public score:** 0.97769 (file E12, submitted 2026-12-04 20:10 UTC). Selected for the private board: E12 (0.97769) and E13 (0.97763), the two best public files.
+- **Repository:** https://github.com/Hack-Apertus-Basel/backend 
+- **Demo:** https://youtu.be/UexvAn0-1Bw?si=SnSJmeoTXAnS2pj_ 
 
 ## 1. Summary
 
