@@ -12,7 +12,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from invoice_triage.ingest import prepare as prepare_mod
-from invoice_triage.ingest.preprocess import clahe, low_contrast, preprocess, to_source_box
+from invoice_triage.ingest.preprocess import clahe, preprocess, to_source_box
 from invoice_triage.ocr.rapid import boxes_to_lines, ocr_page
 
 EXPECTED = {
@@ -97,7 +97,7 @@ def page() -> Image.Image:
 @pytest.mark.parametrize("case", CASES)
 def test_page_is_upright_level_and_readable(page, case):
     distort, rotation, skew, warped = CASES[case]
-    fixed, applied = preprocess(distort(page))
+    fixed, applied = preprocess(distort(page), use_clahe=case == "faded")
     assert applied["rotation"] == rotation
     assert applied["warped"] is warped
     if skew is not None:
@@ -123,11 +123,9 @@ def test_boxes_map_back_to_the_rendered_page(page):
     assert to_source_box([1, 2, 3, 4], None) == [1, 2, 3, 4]
 
 
-def test_clahe_only_on_faded_pages(page):
-    assert not low_contrast(np.asarray(page))
-    assert low_contrast(np.asarray(_faded(page)))
+def test_clahe_is_opt_in(page):
     assert preprocess(page)[1]["clahe"] is False
-    assert preprocess(_faded(page))[1]["clahe"] is True
+    assert preprocess(_faded(page), use_clahe=True)[1]["clahe"] is True
 
 
 def test_clahe_keeps_size_and_raises_contrast(page):

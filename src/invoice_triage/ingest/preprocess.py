@@ -4,7 +4,8 @@ Only for pages without a text layer. Steps, in order:
 1. perspective: find the sheet of paper on a darker background and warp it to a flat rectangle;
 2. orientation: turn pages whose text runs vertically (90/270) or upside down (180);
 3. deskew: straighten a small tilt measured from the detected text lines;
-4. contrast: CLAHE on the luminance channel, for faded pages only.
+4. contrast: CLAHE on the luminance channel, off by default (it dropped faint footer lines
+   on the train photos and gained nothing, see docs/da/23_ocr_preprocess.md).
 
 Orientation and skew come from RapidOCR's own text detector and 0/180 angle classifier,
 so no new model is added. preprocess() returns the cleaned image and a record of what it did,
@@ -21,7 +22,6 @@ from PIL import Image
 
 MAX_SKEW = 10.0  # degrees; larger tilts are left alone (likely a layout feature, not a tilt)
 MIN_SKEW = 1.0  # degrees; smaller tilts cost OCR more in blur than they gain (DA23)
-LOW_CONTRAST = 120  # CLAHE only when the 1st-99th percentile luminance range is below this
 MIN_LINES_180 = 8  # text lines the angle classifier needs before a page is turned upside down
 DET_SIDE = 1280  # long side used for text detection when measuring orientation and skew
 
@@ -224,13 +224,6 @@ def rotate_bound(rgb: np.ndarray, angle: float) -> tuple[np.ndarray, np.ndarray]
     return turned, np.vstack([matrix, [0, 0, 1]])
 
 
-def low_contrast(rgb: np.ndarray) -> bool:
-    """True for a faded page: dark print and paper are close in luminance."""
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    low, high = np.percentile(gray[::4, ::4], [1, 99])
-    return high - low < LOW_CONTRAST
-
-
 def clahe(rgb: np.ndarray, clip: float = 2.0, tile: int = 8) -> np.ndarray:
     """Local contrast boost on the L channel; colours stay as they are."""
     lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
@@ -266,11 +259,10 @@ def to_source_box(box: list[float], matrix: list | None) -> list[float]:
     ]
 
 
-def preprocess(image: Image.Image, use_clahe: bool = True) -> tuple[Image.Image, dict]:
+def preprocess(image: Image.Image, use_clahe: bool = False) -> tuple[Image.Image, dict]:
     """The cleaned page and what was applied: {rotation, skew, warped, clahe, matrix}.
 
-    use_clahe allows the contrast step; it only runs on faded pages (on normal scans it dropped
-    faint footer lines in DA23).
+    use_clahe turns on the contrast step, for sources with faded print; off by default (DA23).
     """
     rgb = np.asarray(image.convert("RGB"))
     done = Applied()
@@ -303,7 +295,7 @@ def preprocess(image: Image.Image, use_clahe: bool = True) -> tuple[Image.Image,
         total = step @ total
         done.skew = round(angle, 2)
 
-    if use_clahe and low_contrast(rgb):
+    if use_clahe:
         rgb = clahe(rgb)
         done.clahe = True
 

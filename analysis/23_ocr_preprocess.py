@@ -2,7 +2,7 @@
 
 For every train invoice WITHOUT a text layer, runs RapidOCR and the Swiss QR decoder on
   raw    the 200 DPI render as today,
-  pre    preprocess() (perspective, orientation, deskew, CLAHE on faded pages),
+  pre    preprocess() (perspective, orientation, deskew, no CLAHE),
 and checks whether each ground-truth field occurs in the OCR text (same normalisation as DA10).
 A stress set turns page 1 of the first --stress invoices by 90/180 degrees and tilts it by +-5 degrees,
 then compares raw and pre the same way, and also how much of the OCR text comes out in the reading
@@ -31,9 +31,9 @@ from invoice_triage.qr.swiss import decode_qr_bill
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 CACHE = DATA / "derived" / "da23"
-PRE_VERSION = (
-    2  # 1: first cut (CLAHE always, deskew from 0.3 deg, warp at photo size); 2: DA23 fixes
-)
+# 1: first cut (CLAHE always, deskew from 0.3 deg, warp at photo size); 2: CLAHE on low-contrast
+# pages, warp keeps resolution, deskew from 1 deg, stricter 180 check; 3: CLAHE off
+PRE_VERSION = 3
 FIELDS = {
     "number": ("number",),
     "total": ("total",),
