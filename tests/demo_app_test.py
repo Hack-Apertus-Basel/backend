@@ -64,3 +64,17 @@ def test_facturx_pdf_download_or_clear_refusal(client):
     if r.status_code == 200:
         assert r.content.startswith(b"%PDF")
     assert client.get("/layers/invoices/nope/invoice.json").status_code == 404
+
+
+def test_corrections_reach_the_invoice_and_cannot_clear_a_hard_block(client, monkeypatch):
+    monkeypatch.setattr(demo_app, "_revalidate", lambda ext: ("pay", []))  # the edit "fixes" it
+    for i, field, value in (("doc-ok", "number", "X-9"), ("doc-bad", "number", "X-9")):
+        r = client.post(
+            f"/layers/invoices/{i}/edits", json={"field": field, "value": value, "reviewer": "a"}
+        )
+        assert r.status_code == 201
+    ok = client.get("/layers/invoices/doc-ok/invoice.json").json()
+    assert ok["corrections"] == ["number"] and ok["decision"] == "pay"
+    assert ok["extraction"]["number"] == "X-9"
+    bad = client.get("/layers/invoices/doc-bad/invoice.json").json()
+    assert bad["decision"] == "not_pay"  # the blacklist block survives the edit
