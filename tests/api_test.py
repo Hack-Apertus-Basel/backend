@@ -79,6 +79,23 @@ def test_reviews_newest_first(client):
     assert [r["note"] for r in rows] == ["second", "first"] and rows[0]["by"] == "clerk"
 
 
+def test_feedback_is_logged_without_replacing_the_decision(client):
+    invoice = "/invoices/doc-000000000001"
+    confirmed = {"action": "confirm", "disposition": "not_pay", "by": "clerk"}
+    assert client.post(f"{invoice}/review", json=confirmed).status_code == 204
+    feedback = {"action": "feedback", "disposition": None, "note": " Check the QR bill. "}
+    assert client.post(f"{invoice}/review", json=feedback).status_code == 204
+    assert client.post(
+        f"{invoice}/review", json={**feedback, "disposition": "pay"}
+    ).status_code == 422
+    assert client.post(f"{invoice}/review", json={**feedback, "note": " "}).status_code == 422
+
+    latest_feedback, decision = client.get(f"{invoice}/reviews").json()
+    assert latest_feedback["action"] == "feedback" and latest_feedback["disposition"] is None
+    assert latest_feedback["note"] == "Check the QR bill."
+    assert decision["action"] == "confirm" and decision["disposition"] == "not_pay"
+
+
 def test_upload_error_has_reason(client, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("database missing")

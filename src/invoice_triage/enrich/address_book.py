@@ -141,7 +141,9 @@ class AddressBook:
         vendors, black, paid = self._records()
         audits = self._audits()
         changes = read_changes(self.changes_path)
-        reviews = read_changes(self.review_log)
+        reviews = [
+            r for r in read_changes(self.review_log) if r.get("action") in ("confirm", "override")
+        ]
 
         book: dict[str, dict] = {}
         by_uid: dict[str, str] = {}
@@ -365,8 +367,12 @@ class AddressBook:
                 )
         for r in read_changes(self.review_log):
             if r.get("id") in ids:
-                verb = "confirmed" if r.get("action") == "confirm" else "overrode the decision to"
-                what = f"{verb} {'pay' if r.get('disposition') == 'pay' else 'do not pay'} on {ids[r['id']]['number'] or r['id']}"
+                number = ids[r["id"]]["number"] or r["id"]
+                if r.get("action") == "feedback":
+                    what = f"left approval feedback on {number}"
+                else:
+                    verb = "confirmed" if r.get("action") == "confirm" else "overrode the decision to"
+                    what = f"{verb} {'pay' if r.get('disposition') == 'pay' else 'do not pay'} on {number}"
                 events.append(
                     {
                         "at": r["at"],

@@ -296,7 +296,7 @@ def _supplier_keys(invoice_id: str) -> dict:
 
 class Review(BaseModel):
     action: str
-    disposition: str
+    disposition: str | None = None
     note: str | None = None
     by: str | None = None
 
@@ -305,7 +305,14 @@ class Review(BaseModel):
 def review(invoice_id: str, body: Review) -> Response:
     if _audit_path(invoice_id) is None:
         raise HTTPException(404, "unknown invoice")
-    if body.action not in ("confirm", "override") or body.disposition not in ("pay", "not_pay"):
+    if body.action == "feedback":
+        note = (body.note or "").strip()
+        if body.disposition is not None or not note or len(note) > 2000:
+            raise HTTPException(
+                422, "Feedback needs a comment of 1–2,000 characters and no payment decision."
+            )
+        body.note = note
+    elif body.action not in ("confirm", "override") or body.disposition not in ("pay", "not_pay"):
         raise HTTPException(422, "bad review")
     REVIEW_LOG.parent.mkdir(parents=True, exist_ok=True)
     with REVIEW_LOG.open("a", encoding="utf-8") as fh:

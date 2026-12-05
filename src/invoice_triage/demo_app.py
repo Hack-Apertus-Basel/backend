@@ -64,7 +64,7 @@ def _corrected(invoice_id: str) -> dict:
     codes = {f["code"] for f in flags}
     kept = [f for f in audit.get("flags") or [] if f.get("code") in HARD_BLOCKS - codes]
     flags = flags + kept
-    if kept:
+    if HARD_BLOCKS & {f["code"] for f in flags}:
         disposition = "not_pay"
     return {
         **audit,
@@ -106,8 +106,12 @@ def facturx_pdf(invoice_id: str) -> Response:
     pdf = main_api._pdf_path(invoice_id)
     if pdf is None:
         raise HTTPException(404, "no source PDF")
+    invoice = _invoice(invoice_id)
+    hard_blocks = sorted(HARD_BLOCKS.intersection(invoice["reason_codes"]))
+    if hard_blocks:
+        raise HTTPException(409, f"blocked: {', '.join(hard_blocks)}")
     try:
-        data = pdfa3.build(_invoice(invoice_id), pdf.read_bytes(), DEBTOR)
+        data = pdfa3.build(invoice, pdf.read_bytes(), DEBTOR)
     except ValueError as exc:  # e.g. the VAT split needs a human
         raise HTTPException(409, str(exc)) from exc
     return Response(data, media_type="application/pdf")

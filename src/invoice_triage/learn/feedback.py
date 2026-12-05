@@ -104,7 +104,7 @@ class Feedback:
             for r in fixes
         ]
         blocks += [
-            f'- reviewer note ({r.get("disposition")}): "{r["note"].strip()[:300]}"' for r in notes
+            f'- reviewer note ({r.get("disposition") or "feedback"}): "{r["note"].strip()[:300]}"' for r in notes
         ]
         info["corrections"] = [r.get("id") for r in fixes]
         info["notes"] = [r.get("id") for r in notes]

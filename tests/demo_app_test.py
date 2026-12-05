@@ -1,5 +1,7 @@
+import io
 import json
 
+import pypdf
 import pytest
 from export_test import audit
 from fastapi.testclient import TestClient
@@ -78,3 +80,11 @@ def test_corrections_reach_the_invoice_and_cannot_clear_a_hard_block(client, mon
     assert ok["extraction"]["number"] == "X-9"
     bad = client.get("/layers/invoices/doc-bad/invoice.json").json()
     assert bad["decision"] == "not_pay"  # the blacklist block survives the edit
+    blocked_pdf = client.get("/layers/invoices/doc-bad/facturx.pdf")
+    assert blocked_pdf.status_code == 409
+    assert "vendor_blacklisted" in blocked_pdf.json()["detail"]
+
+    pdf = client.get("/layers/invoices/doc-ok/facturx.pdf")
+    assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf"
+    xml = pypdf.PdfReader(io.BytesIO(pdf.content)).attachments["factur-x.xml"][0]
+    assert b">X-9<" in xml
