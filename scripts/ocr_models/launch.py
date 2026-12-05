@@ -4,8 +4,8 @@
 # ///
 """Start one OCR job on a Hugging Face GPU (billed to the account whose HF_TOKEN is used).
 One model, or several comma-separated models one after another on the same GPU (peak memory = the largest).
-A model with "guard" in its name runs last as the injection guard over the readings.
-    ... launch.py "Qwen/Qwen3-VL-8B-Instruct,<parser model>,meta-llama/Llama-Prompt-Guard-2-86M" --split test
+--guard <model> runs that text classifier last, as the injection guard over the readings (a flag, never a decision).
+    ... launch.py "Qwen/Qwen3-VL-8B-Instruct,<parser model>" --split test --guard protectai/deberta-v3-base-prompt-injection-v2
 
     python -m uv run scripts/ocr_models/launch.py zai-org/GLM-OCR --split train --limit 2     # smoke test first
     python -m uv run scripts/ocr_models/launch.py <model> --split train --ids id1,id2,...    # the phone-photo sample
@@ -36,6 +36,7 @@ def main() -> None:
         "--kind", choices=["photo", "scan", "digital"], help="only this kind of invoice"
     )
     ap.add_argument("--flavor", default="a10g-small")
+    ap.add_argument("--guard", help="text classifier run last over the readings, e.g. protectai/deberta-v3-base-prompt-injection-v2")
     ap.add_argument(
         "--prompt", help="override the transcription prompt (e.g. a parser model's own prompt)"
     )
@@ -48,6 +49,7 @@ def main() -> None:
         (["--limit", str(args.limit)] if args.limit else [])
         + (["--ids", args.ids] if args.ids else [])
         + (["--kind", args.kind] if args.kind else [])
+        + (["--guard", args.guard] if args.guard else [])
     )
     job = HfApi(token=token).run_uv_job(
         str(HERE / "job.py"),

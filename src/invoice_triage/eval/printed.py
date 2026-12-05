@@ -58,7 +58,24 @@ def _date_renderings(iso: str) -> list[str]:
         f"{d.day}/{d.month}/{d.year}",
         f"{d.day:02d}-{d.month:02d}-{d.year}",
     }
+    # month-name forms ("18 Jan 2026", "23. Juli 2025", "1 agosto 2024", "1er février 2025"), lower-case
+    for names in _MONTHS:
+        for m in {names[d.month - 1], names[d.month - 1][:3]}:
+            for day in (str(d.day), f"{d.day:02d}"):
+                for sep in (" ", ". ", "er "):
+                    out.add(f"{day}{sep}{m} {d.year}")
+                    out.add(f"{day}{sep}{m}. {d.year}")
+                    out.add(f"{day}{sep}{m}, {d.year}")
+            out.add(f"{m} {d.day}, {d.year}")
     return sorted(out)
+
+
+_MONTHS = (
+    "january february march april may june july august september october november december".split(),
+    "januar februar märz april mai juni juli august september oktober november dezember".split(),
+    "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split(),
+    "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre".split(),
+)
 
 
 def is_printed(field: str, value, text: str) -> bool | None:
@@ -68,7 +85,8 @@ def is_printed(field: str, value, text: str) -> bool | None:
     if field in ("subtotal", "total"):
         return any(_has_token(text, r) for r in _amount_renderings(float(value)))
     if field in ("issued_on", "due_on"):
-        return any(_has_token(text, r) for r in _date_renderings(str(value)))
+        low = re.sub(r"[ \t]+", " ", text.casefold())
+        return any(_has_token(low, r) for r in _date_renderings(str(value)))
     if field in ("payment.iban", "payment.reference", "issuer.uid"):
         want = _squash(str(value))
         if field == "issuer.uid":

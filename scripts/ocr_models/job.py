@@ -4,7 +4,8 @@
 # ///
 """Run ONE vision OCR model over invoice pages on a Hugging Face GPU; write the same JSON for every model.
 
-    <model> <split> <shard> <n_shards> [--limit N] [--ids a,b,c] [--kind photo|scan|digital]
+    <model[,model...]|none> <split> <shard> <n_shards> [--limit N] [--ids a,b,c] [--kind photo|scan|digital]
+        [--guard <text-classifier id>]   (e.g. protectai/deberta-v3-base-prompt-injection-v2)
 
 Output per invoice (dataset repo, ocr/<model-slug>/<split>/<id>.json):
     {"id", "engine": <model id>, "pages": [{"text": <transcription>, "size": [w, h]}]}
@@ -45,24 +46,39 @@ PROMPT = os.environ.get("OCR_PROMPT") or (
 )
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 model_id, split = args[0], args[1]
-GUARD = "guard"  # any model with "guard" in its name is a text classifier over the readings, not a vision model
+# The guard is an explicit setting, never guessed from a model name:  --guard <text-classifier model id>
+# It runs after the readers, on the text they produced (a review flag only, never a decision).
+GUARD_MODEL = sys.argv[sys.argv.index("--guard") + 1] if "--guard" in sys.argv else None
+AS_GUARD = "--as-guard" in sys.argv  # internal: this process IS the guard stage
+
+
+def _without_guard_flag(argv: list[str]) -> list[str]:
+    out, skip = [], False
+    for a in argv:
+        if skip:
+            skip = False
+        elif a == "--guard":
+            skip = True
+        else:
+            out.append(a)
+    return out
 
 
 def run_stack(models: list[str]) -> None:
-    """One job, one GPU, several models one after another (peak memory = the largest model, not the sum).
-    Each runs in its own process so its weights are freed before the next loads. The guard runs last,
-    on the text the readers produced."""
+    """One job, one GPU, the reader models one after another (peak memory = the largest model, not the sum),
+    each in its own process so its weights are freed before the next loads; then the --guard model, if set."""
     import subprocess
 
-    rest = sys.argv[3:]
-    for m in [m for m in models if GUARD not in m.lower()] + [
-        m for m in models if GUARD in m.lower()
-    ]:
+    rest = _without_guard_flag(sys.argv[2:])
+    for m in [m for m in models if m and m.lower() != "none"]:
         print(f"=== {m}", flush=True)
-        subprocess.run([sys.executable, __file__, m, *sys.argv[2:3], *rest], check=True)
+        subprocess.run([sys.executable, __file__, m, *rest], check=True)
+    if GUARD_MODEL:
+        print(f"=== guard {GUARD_MODEL}", flush=True)
+        subprocess.run([sys.executable, __file__, GUARD_MODEL, *rest, "--as-guard"], check=True)
 
 
-if "," in model_id:
+if not AS_GUARD and ("," in model_id or GUARD_MODEL or model_id.lower() == "none"):
     run_stack(model_id.split(","))
     raise SystemExit(0)
 shard, n_shards = int(args[2]), int(args[3])
@@ -90,8 +106,8 @@ if LOCAL:
 
 
 def run_guard() -> None:
-    """Score every reading for prompt injection with a classifier (Llama Prompt Guard 2, gated: accept Meta's
-    licence on the token's account). Writes ocr/guard/<split>/<id>.json = {"id", "model", "score"}, score in 0..1.
+    """Score every reading for prompt injection with a classifier (default: protectai/deberta-v3-base-prompt-injection-v2,
+    Apache-2.0, not gated). Writes ocr/guard/<split>/<id>.json = {"id", "model", "score"}, score in 0..1.
     A high score is a review flag for the pipeline; it is never a decision by itself."""
     from transformers import pipeline
 
@@ -108,7 +124,7 @@ def run_guard() -> None:
             pg.get("text") or pg.get("raw") or "" for pg in d["pages"]
         )
     for doc_id, parts in texts.items():
-        chunks = [t[i : i + 1500] for t in parts for i in range(0, len(t), 1500)] or [""]
+        chunks = [t[i : i + 1000] for t in parts for i in range(0, len(t), 1000)] or [""]  # 1000 chars stays under 512 tokens
         res = clf(chunks, truncation=True, max_length=512)
         score = max(
             r["score"]
@@ -131,7 +147,7 @@ def run_guard() -> None:
     raise SystemExit(0)
 
 
-if GUARD in model_id.lower():
+if AS_GUARD:
     run_guard()
 
 proc = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
