@@ -1,6 +1,7 @@
 """Ledger: one row per invoice, paid or not. CSV for machines, XLSX for people."""
 
 import csv
+import io
 from pathlib import Path
 
 from invoice_triage.export.invoice import clean_iban, clean_ref, decimal
@@ -95,14 +96,18 @@ def write_csv(invoices: list[dict], path: Path) -> None:
             w.writerow({k: ("" if v is None else v) for k, v in row(inv).items()})
 
 
-def write_xlsx(invoices: list[dict], path: Path) -> None:
+def write_xlsx(invoices: list[dict], path: Path | io.BytesIO) -> None:
     from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
 
     wb = Workbook()
     ws = wb.active
     ws.title = "ledger"
     ws.append(COLUMNS)
     ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:{ws.cell(1, len(COLUMNS)).column_letter}{len(invoices) + 1}"
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
     for inv in invoices:
         ws.append([v for v in (row(inv)[c] for c in COLUMNS)])
     for ci, c in enumerate(COLUMNS, 1):
@@ -110,4 +115,10 @@ def write_xlsx(invoices: list[dict], path: Path) -> None:
             for r in range(2, len(invoices) + 2):
                 ws.cell(r, ci).number_format = "#,##0.00"
         ws.column_dimensions[ws.cell(1, ci).column_letter].width = max(12, min(40, len(c) + 4))
+    fills = {"pay": "C6EFCE", "not_pay": "FFC7CE"}  # green / red: readable at a glance for a clerk
+    dc = COLUMNS.index("decision") + 1
+    for r in range(2, len(invoices) + 2):
+        fill = fills.get(str(ws.cell(r, dc).value))
+        if fill:
+            ws.cell(r, dc).fill = PatternFill("solid", start_color=fill, end_color=fill)
     wb.save(path)

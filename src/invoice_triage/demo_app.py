@@ -13,6 +13,7 @@ import io
 import json
 from datetime import UTC, datetime
 
+import pandas as pd
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
@@ -88,17 +89,57 @@ def invoice_json(invoice_id: str) -> dict:
     return _invoice(invoice_id)
 
 
+def _ids(split: str) -> list[str]:
+    """Audited invoice ids of one split, or of all of them ("all": test, train, uploads)."""
+    splits = main_api.SPLITS if split == "all" else (split,)
+    if any(s not in main_api.SPLITS for s in splits):
+        raise HTTPException(404, "unknown split")
+    return sorted({p.stem for s in splits for p in (main_api.OUT / s / "audit").glob("*.json")})
+
+
+def _ledger_invoices(split: str) -> list[dict]:
+    """Every invoice, paid or refused, with the human's corrections applied and the rulebook re-run."""
+    return [_invoice(i) for i in _ids(split)]
+
+
+@router.get("/export/submission.csv")
+def submission_csv(split: str = "test") -> Response:
+    """The Kaggle file: id, extraction (JSON), disposition. Straight from the pipeline's audit files.
+
+    Human corrections are NOT applied here: the scored file is what the pipeline answered.
+    """
+    rows = []
+    for invoice_id in _ids(split):
+        audit = _audit(invoice_id)
+        rows.append(
+            {
+                "id": invoice_id,
+                "extraction": json.dumps(audit.get("extraction") or {}, ensure_ascii=False),
+                "disposition": audit.get("disposition"),
+            }
+        )
+    body = pd.DataFrame(rows, columns=["id", "extraction", "disposition"]).to_csv(index=False)
+    return Response(body, media_type="text/csv")
+
+
 @router.get("/ledger.csv")
 def ledger_csv(split: str = "test") -> Response:
-    rows = []
-    for path in sorted((main_api.OUT / split / "audit").glob("*.json")):
-        audit = json.loads(path.read_text(encoding="utf-8"))
-        rows.append(ledger.row(build(audit)))
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=ledger.COLUMNS, extrasaction="ignore")
     writer.writeheader()
-    writer.writerows(rows)
+    for inv in _ledger_invoices(split):
+        writer.writerow({k: ("" if v is None else v) for k, v in ledger.row(inv).items()})
     return Response(out.getvalue(), media_type="text/csv")
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get("/ledger.xlsx")
+def ledger_xlsx(split: str = "test") -> Response:
+    buf = io.BytesIO()
+    ledger.write_xlsx(_ledger_invoices(split), buf)
+    return Response(buf.getvalue(), media_type=XLSX)
 
 
 @router.get("/invoices/{invoice_id}/facturx.pdf")

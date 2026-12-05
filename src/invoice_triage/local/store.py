@@ -44,7 +44,7 @@ def _set(d: dict, path: str, value) -> None:
 
 class CorrectionStore:
     def __init__(self, path: str | Path = "data/corrections.sqlite") -> None:
-        self.con = sqlite3.connect(str(path))
+        self.con = sqlite3.connect(str(path), check_same_thread=False)
         self.con.execute(SCHEMA)
         self.con.commit()
 

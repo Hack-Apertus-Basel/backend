@@ -33,7 +33,9 @@ VITE_API_BASE_URL=http://localhost:8000 npm run dev  # CORS allows any origin by
 | `GET /layers/invoices/{id}/invoice.json` | | corrected invoice: `extraction`, `decision` (`pay`/`not_pay`), `reason`, `reason_codes`, `flags[]` (`code`, `rule`, `severity`, `message`, `fix`), `needs_human`, `corrections` (list of corrected paths), `evidence`, `payment` |
 | `GET /layers/invoices/{id}/facturx.pdf` | | `application/pdf` (PDF/A-3 + embedded XML); `409 {"detail": "..."}` when the VAT split needs a person |
 | `GET /layers/invoices/{id}/reconstructed.pdf` | | **the redrawn invoice** as PDF/A-3: a clean page drawn from the corrected values (supplier, buyer, every line when lines are reconciled, VAT per rate, totals) plus a Swiss QR bill payment part whose QR code is generated from the same values, with the Factur-X XML inside. `409 {"detail"}` when the data cannot make a valid Factur-X |
-| `GET /layers/ledger.csv?split=test` | | CSV, one row per invoice |
+| `GET /layers/export/submission.csv?split=test` | | the **Kaggle file**: header `id,extraction,disposition`, `extraction` is the JSON string, `disposition` is `pay` or `not_pay`. Pipeline answers only: corrections are never applied here |
+| `GET /layers/ledger.csv?split=test` | | the accounting ledger, one row per invoice, **paid and refused**, with corrections applied (29 columns: fields, decision, reason codes, flags, evidence, models, reviewer, payment status) |
+| `GET /layers/ledger.xlsx?split=test` | | the same ledger as an Excel sheet: bold header, filter, frozen header row, amounts as numbers, decision cell green (pay) or red (not_pay) |
 | `POST /layers/invoices/{id}/approve` | `{"reviewer": "<name>"}` | simulated approval; `409` on a hard block |
 
 Field names: send the **backend path**.
@@ -68,7 +70,8 @@ Rules the backend enforces, so the UI must not fight them:
 4. **Factur-X button.** In `ExportDialog`, add "Download Factur-X (PDF/A-3)" next to JSON and XML. It fetches `facturxUrl(id)`, saves `facturx-<id>.pdf`, and on `409` shows the `detail`. Hide it when `API_BASE_URL` is empty (offline mode must still work).
 5. **Digital view.** `DigitalInvoice` already reads the edited fields. When `getCorrectedInvoice` is available, show a "Corrected by <reviewer>" note and mark the corrected fields (`corrections`). Do not add invoice lines yet; `map.ts` has none.
 6. **Reconstructed invoice in the UI.** Add a third view next to "Original" and "Digital": "Reconstructed PDF". It shows `reconstructed.pdf` for the invoice (an `<iframe>` or `<object>` on a blob URL from `fetch`, so a `409` can show its `detail` text instead) with a "Download PDF/A-3" button. Re-fetch it after every saved edit so the QR code, VAT and totals follow the corrections. Label it "Reconstructed from corrected data, not the original" (the page itself says so). Keep it hidden offline.
-7. **Docs.** Add a short entry to `CHANGELOG.md` and the new calls to `docs/api-contract.md`.
+7. **Export all.** On the list page add "Export all" with three downloads: `submission.csv` (Kaggle format), `ledger.csv` and `ledger.xlsx`, all from the routes above with `split=all` (test, train and uploaded invoices; the Kaggle file uses `split=test`). Fetch as a blob and save with the file name from the table; show a short error if the call fails. These include refused invoices, unlike the per-invoice export, which only offers `pay`. Say next to the buttons what each file is for: the Kaggle file is what the pipeline answered; the ledger is what a person reviewed. Hidden offline.
+8. **Docs.** Add a short entry to `CHANGELOG.md` and the new calls to `docs/api-contract.md`.
 
 ## 5. Rules for this repo
 - Offline first: with `VITE_API_BASE_URL` empty, the app must behave as it does now (mock data, no `/layers` calls).

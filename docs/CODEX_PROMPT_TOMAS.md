@@ -31,7 +31,11 @@ Work in small steps and stop after each task to tell me what changed and what is
    GET /layers/invoices/{id}/reconstructed.pdf as a blob and show it in an iframe, with a "Download PDF/A-3" button;
    on HTTP 409 show the `detail` text. Re-fetch after every saved edit. Label it "Reconstructed from corrected data,
    not the original". Hidden when API_BASE_URL is empty.
-7. Add a CHANGELOG.md entry and document the new calls in docs/api-contract.md.
+7. On the list page add "Export all" with three downloads from the spec: submission.csv, ledger.csv and ledger.xlsx
+   (GET /layers/export/submission.csv, /layers/ledger.csv, /layers/ledger.xlsx, split=all except the Kaggle
+   file which uses split=test). Fetch as blobs, save with those names, show a short error on failure, hide offline.
+   They include refused invoices. Explain in one line each what the file is for.
+8. Add a CHANGELOG.md entry and document the new calls in docs/api-contract.md.
 
 Hard rules:
 - Offline mode must keep working: with VITE_API_BASE_URL empty there are no /layers calls and nothing changes.
