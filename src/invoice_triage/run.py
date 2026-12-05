@@ -39,11 +39,17 @@ def process(
     include_train: bool = True,
     nvidia: bool = False,
     fewshot: FewShot | None = None,
+    feedback=None,
 ) -> dict:
     prep = prepare(pdf)
+    fb_hints, fb_info = None, None
+    if feedback is not None:  # the accounts team's corrections and notes (learn/feedback.py)
+        prep, fb_hints, fb_info = feedback.apply(prep)
     if nvidia:  # second reader: NVIDIA Nemotron Parse output from scripts/nemotron (if present)
         prep = {**prep, "nv_text": nemotron_text(prep["id"])}
     hints, fewshot_info = fewshot.hints_for(prep) if fewshot else (None, None)
+    if fb_hints:
+        hints = f"{hints}\n\n{fb_hints}" if hints else fb_hints
     raw, meta = extract_vote(prep, model, n=VOTES, hints=hints)
     ext, notes = reconcile(
         raw,
@@ -51,6 +57,16 @@ def process(
         known_spellings(include_train=include_train),
         {u: v.get("iban") for u, v in rec.vendors.items()},
     )
+    for f in (fb_info or {}).get("ocr_fixes", []):
+        notes.append(
+            f"learned: OCR read '{f['before']}' for {f['field']}; a person corrected it to "
+            f"'{f['after']}' on an earlier invoice, so the corrected text was used"
+        )
+    if fb_hints:
+        n = len(fb_info["corrections"]) + len(fb_info["notes"])
+        notes.append(
+            f"learned: {n} earlier correction(s) or note(s) for this supplier given to Apertus"
+        )
     disposition, rules = decide(ext, rec)
     flags = explain(rules, ext, rec)
     scored = {k: v for k, v in ext.items() if not k.startswith("_")}
@@ -78,6 +94,7 @@ def process(
         ),
         "extract_error": meta.get("error"),
         "fewshot": fewshot_info,
+        "feedback": fb_info,
     }
 
 
