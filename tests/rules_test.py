@@ -231,3 +231,44 @@ def test_net_above_the_total_is_a_line_not_the_net():
     assert out["_checks"]["vat_lines"] == []
     assert not check_vat_rate_impossible(out, None)
     assert not check_printed_arithmetic(out, None)
+
+
+def test_printed_dates_to_iso():
+    from invoice_triage.normalise.reconcile import _dates
+
+    cases = {
+        "Sligo, 18 Jan 2026": "2026-01-18",  # EN short
+        "PAY BY 20 February 2026": "2026-02-20",  # EN long
+        "Due January 21, 2026": "2026-01-21",  # EN month first
+        "Belegdatum: 23. Juli 2025": "2025-07-23",  # DE
+        "Zahlbar bis 6. Aug. 2025": "2025-08-06",  # DE short
+        "Basel, 3. März 2025": "2025-03-03",  # DE umlaut
+        "Échéance 1er février 2025": "2025-02-01",  # FR 1er
+        "Genève, le 3 févr. 2025": "2025-02-03",  # FR short
+        "Payable le 15 août 2025": "2025-08-15",  # FR circumflex
+        "Periodo: 1 agosto 2024": "2024-08-01",  # IT
+        "Scadenza 30 ott 2024": "2024-10-30",  # IT short
+        "Datum 14.02.2025": "2025-02-14",
+        "Date 2025-02-14": "2025-02-14",
+    }
+    for text, iso in cases.items():
+        assert _dates(text) == [iso], (text, _dates(text))
+    assert _dates("Invoice 12 items 2025") == []
+
+
+def test_total_printed_only_as_net():
+    from invoice_triage.normalise.reconcile import total_only_on_net_lines
+
+    no_total = "Dettaglio IVA   Imponibile   12735.00\nAliquota IVA   Imponibile   IVA\n0%   12735.00   0.00"
+    assert total_only_on_net_lines(12735.0, [no_total]) is True
+    with_total = no_total + "\nTotale fattura CHF 12'735.00"
+    assert total_only_on_net_lines(12735.0, [with_total]) is False
+    assert total_only_on_net_lines(12735.0, [no_total, "Betrag CHF 12 735.00"]) is False
+    assert total_only_on_net_lines(500.0, [no_total]) is False  # not printed at all: not this case
+    bare = "IVA al 8.1% su 17'376.-\n17'376.-"  # bare amount, label on another line: cannot tell
+    assert total_only_on_net_lines(17376.0, [bare]) is False
+    assert (
+        total_only_on_net_lines(12735.0, [no_total, "nothing here"]) is False
+    )  # one reader lacks it
+    nv = "Dettaglio IVA & & Imponibile & 12 735.00\\\\\n & 0\\% & 12 735.00 & 0.00 & & \\\\"
+    assert total_only_on_net_lines(12735.0, [no_total, nv]) is True  # Nemotron's LaTeX table
