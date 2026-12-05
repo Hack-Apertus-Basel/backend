@@ -78,7 +78,7 @@ Details: `CONTRIBUTING.md`. Claude Code instructions: `CLAUDE.md`. Plan: `docs/P
 ## Submission checklist (Sat 14:30)
 - [ ] Public GitHub repo with the template layout, running end to end
 - [ ] `submission.csv` on Kaggle; two submissions selected for the private leaderboard
-- [ ] Technical report PDF `TeamName_Report.pdf` in the repo root (max 6 pages) and `technical_report.md` updated
+- [ ] Technical report PDF `placeholder_report.pdf` in the repo root (max 6 pages) and `technical_report.md` updated
 - [ ] Demo video (max 2 min) linked at the top of `technical_report.md`
 - [ ] Pitch deck PDF (max 10 slides)
 - [ ] "Own work built during this event" ticked; every model used listed with version
