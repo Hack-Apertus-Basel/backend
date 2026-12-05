@@ -1,6 +1,6 @@
 # Hack Apertus Basel: "To Pay, or Not to Pay" (backend)
 
-Team 1001 AI Labs. Challenge partner: Artificialy. Event: Hack Apertus Basel, 4-5 Dec 2026.
+Team [placeholder]. Challenge partner: Artificialy. Event: Hack Apertus Basel, 4-5 Dec 2026.
 Submission deadline: **Sat 5 Dec 2026, 14:30** (no extension).
 
 Elsinore Research AG (fictional) receives invoices as PDFs, scans and phone photos in German, French,
