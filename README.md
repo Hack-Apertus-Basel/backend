@@ -13,6 +13,8 @@
 
 > **Apertus reads. Plain code checks. A human decides.**
 
+![paytime review desk: the original invoice with evidence boxes next to the extracted values](docs/screenshots/review.jpg)
+
 paytime is an open-source invoice desk. It reads invoices that arrive as PDFs, scans and phone photos in German, French, Italian and English, extracts the fields a payment needs as they are printed, checks everything that can be checked with plain code, and decides `pay` or `not_pay` with a transparent rulebook. Every refusal comes with a stated cause, the evidence and how to fix it. Accounts-payable staff review and override decisions in the web app from the [frontend repo](https://github.com/Hack-Apertus-Basel/frontend).
 
 It was built for the Artificialy challenge *"To Pay, or Not to Pay"* at [Hack Apertus](https://hackapertus.ch/) Basel, 4-5 December 2026, by team [placeholder]: Tomas Strnadel, Daria Horica, Reazul Islam Fahim, Alaa Tahareddine-Salathe.
@@ -36,6 +38,7 @@ More options in [Run it locally](#run-it-locally).
 
 - [The problem](#the-problem)
 - [What it does](#what-it-does)
+- [Screenshots](#screenshots)
 - [Results](#results)
 - [How it works](#how-it-works)
 - [The rulebook](#the-rulebook)
@@ -73,6 +76,16 @@ The Kaggle leaderboard scores **extraction score × balanced accuracy** of the p
 | **Explain** | Fixed text per rule: what is wrong, the evidence, and how to fix it. One audit JSON per invoice. |
 | **Review** | A FastAPI service feeds the review UI: page images with evidence boxes, failed rules, confirm / override with a logged history, field corrections, vendor pages with a Zefix check, categories, and accounting exports (invoice JSON, UBL 2.1 XML, Factur-X PDF/A-3). |
 | **Learn** | Corrections and reviewer notes for a supplier are used on its next uploaded invoice (OCR memory and prompt examples). API uploads only; the batch run for Kaggle never uses it. |
+
+## Screenshots
+
+The review web app from the [frontend repo](https://github.com/Hack-Apertus-Basel/frontend), on its demo data.
+
+| Invoice review: the page with evidence boxes next to the extracted values | A refused invoice: the problem to fix, stated in plain language |
+| --- | --- |
+| ![Invoice review](docs/screenshots/review.jpg) | ![On hold: IBAN mismatch](docs/screenshots/on-hold.jpg) |
+| **Flow: invoices by status (ready, review, on hold, reading)** | **List: search and filter every invoice** |
+| ![Flow](docs/screenshots/flow.jpg) | ![List](docs/screenshots/list.jpg) |
 
 ## Results
 
