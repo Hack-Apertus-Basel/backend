@@ -533,6 +533,11 @@ def reconcile(
                 f"total {tot} not found on the page; another reading's printed {alts[0]} used"
             )
             ext["total"] = alts[0]
+        elif qr.get("amount") is not None and _amount_printed(qr["amount"], text):
+            # The amount due on the QR bill is printed on the page: that is the invoice's total,
+            # even when it leaves out the VAT (the model tends to add net + VAT itself).
+            notes.append(f"total {tot} not found on the page; QR-bill amount {qr['amount']} used")
+            ext["total"] = qr["amount"]
         else:
             notes.append(f"total {tot} not found on the page; set to null")
             ext["total"] = None

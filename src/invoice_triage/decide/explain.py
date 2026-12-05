@@ -58,8 +58,8 @@ FLAGS = {
     "R9_total_missing": (
         "total_missing",
         "R9",
-        "The invoice shows no total amount.",
-        "Ask the vendor for a complete invoice.",
+        "No total amount could be read: none is printed, or the value read is not on the page.",
+        "Check the amount due on the page; if there is none, ask the vendor for a complete invoice.",
     ),
     "R10_number_missing": (
         "number_missing",
