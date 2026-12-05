@@ -123,6 +123,100 @@ def _amount_printed(value: float, text: str) -> bool:
     return re.search(re.escape(whole) + r"[.,]?[-—–]", flat) is not None
 
 
+# --- Label-aware printed checks (#39) ---------------------------------------------------------
+# A value counts as printed only as a whole number token, so 3645 inside 13'645.00 does not count.
+_NUM_TOKEN = re.compile(r"\d[\d'’ .,]*\d|\d")
+_GROSS_LABEL = re.compile(
+    r"(?i)total|summe|gesamt|endbetrag|rechnungsbetrag|zahlbetrag|montant|importo|betrag|"
+    r"zu zahlen|zahlbar|[àa] payer|da pagare|amount due|balance due|\bttc\b|inkl|incl"
+)
+_NET_LABEL = re.compile(
+    r"(?i)nett|\bnet\b|exkl|excl|\bht\b|hors taxe|imponibile|subtot|sub-tot|zwischen|"
+    r"sous-tot|imposable|steuerbar|\bbase\b|\bsu\b|\bon\b|\bvon\b|\bsur\b"
+)
+_PAY_LABEL = re.compile(r"(?i)[àa] payer|zu zahlen|amount due|da pagare|totalinkl|total inkl")
+_VAT_WORD = re.compile(r"(?i)mwst|mwst\.|\bmw\.?st|tva|\biva\b|\bvat\b|\bust\b|mehrwertsteuer")
+_VAT_INCLUDED = re.compile(r"(?i)inkl|incl|inclus|compris|enthalten|included|compres")
+_RATE_RE = re.compile(r"(?<![\d.,])(\d{1,2}(?:[.,]\d{1,2})?)\s*%")
+VAT_RATES = (8.1, 3.8, 2.6, 7.7, 3.7, 2.5)
+
+
+def _token_values(line: str) -> list[float]:
+    """Every number printed on a line, read the Swiss/European ways (1'234.50, 1 234,50, 12.-)."""
+    out = []
+    flat = line.translate(_OCR_MAP).replace("’", "'")
+    flat = re.sub(r"(?<=\d)\.[-—–]", ".00", flat)
+    for m in _NUM_TOKEN.finditer(flat):
+        tok = m.group(0).strip(" .,")
+        for cand in {tok, tok.replace(" ", "")}:
+            v = _parse_token(cand)
+            if v is not None:
+                out.append(v)
+        # a space may also separate two numbers on one line ('3645.- 295.25')
+        for part in tok.split():
+            v = _parse_token(part.strip(".,"))
+            if v is not None:
+                out.append(v)
+    return out
+
+
+def _parse_token(tok: str) -> float | None:
+    t = tok.replace("'", "").replace(" ", "")
+    if re.fullmatch(r"\d+", t):
+        return float(t)
+    if re.fullmatch(r"\d+[.,]\d{1,2}", t):
+        return float(t.replace(",", "."))
+    if re.fullmatch(r"\d{1,3}([.,])\d{3}(\1\d{3})*", t):
+        return None  # 1,234 / 1.234: ambiguous thousands separator without cents
+    m = re.fullmatch(r"(\d{1,3}(?:([.,])\d{3})+)([.,])(\d{1,2})", t)
+    if m and m.group(2) != m.group(3):
+        return float(m.group(1).replace(m.group(2), "") + "." + m.group(4))
+    return None
+
+
+def _on_line(value: float, line: str) -> bool:
+    """The amount is printed on this line as a whole number token."""
+    return any(abs(v - value) < 0.005 for v in _token_values(line))
+
+
+def _token_printed(value: float, text: str) -> bool:
+    return any(_on_line(value, ln) for ln in text.splitlines())
+
+
+def _same_line(values: list[float], text: str) -> bool:
+    """All the amounts are printed together on one OCR line (a VAT row: base and amount)."""
+    return any(all(_on_line(v, ln) for v in values) for ln in text.splitlines())
+
+
+def _is_gross_line(line: str) -> bool:
+    return bool(_PAY_LABEL.search(line)) or (
+        bool(_GROSS_LABEL.search(line)) and not _NET_LABEL.search(line)
+    )
+
+
+def _gross_labelled(value: float, text: str) -> bool:
+    """The amount is printed on, or next to, a gross-total label ('Total', 'Montant TTC', ...)."""
+    lines = text.splitlines()
+    for i, ln in enumerate(lines):
+        if _on_line(value, ln) and any(_is_gross_line(x) for x in lines[max(0, i - 1) : i + 2]):
+            return True
+    return False
+
+
+def printed_vat_rates(text: str) -> list[float]:
+    """VAT rates above 0 printed next to a VAT word ('IVA al 8.1%', 'MWST 8,1 %'), leaving out
+    'incl. VAT' lines, where the prices already hold the tax."""
+    rates = set()
+    for ln in text.splitlines():
+        if not _VAT_WORD.search(ln) or _VAT_INCLUDED.search(ln):
+            continue
+        for m in _RATE_RE.finditer(ln.translate(_OCR_MAP)):
+            r = float(m.group(1).replace(",", "."))
+            if 0 < r <= 30:
+                rates.add(r)
+    return sorted(rates)
+
+
 _LEGAL = [
     (re.compile(r"\bS\.[aà]\.? ?r\.?l\.?(?=$|\s)"), "S.à r.l."),
     (re.compile(r"(?<=\w)\s*S[aà]rl\b"), " Sàrl"),
