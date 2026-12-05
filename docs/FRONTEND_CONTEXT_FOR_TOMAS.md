@@ -5,7 +5,7 @@ Written 5 Dec 2026 ~13:30 Basel by the backend side (Alaa's session). Everything
 
 ## 1. Goal
 1. When a reviewer edits a field, the edit goes to the backend, which re-runs the rulebook on the corrected fields.
-2. The invoice detail page can download a **Factur-X PDF/A-3** whose embedded XML carries the corrected values.
+2. The invoice detail page can download a **Factur-X PDF/A-3** whose embedded XML carries the corrected values, and a **reconstructed invoice PDF** drawn from those values with a regenerated Swiss QR bill.
 3. The "Digital invoice" view and the export use the same corrected values.
 
 Do not touch `main` of either repo. Work on branch `tomas` and open a PR, as your CLAUDE.md says.
@@ -32,6 +32,7 @@ VITE_API_BASE_URL=http://localhost:8000 npm run dev  # CORS allows any origin by
 | `GET /layers/invoices/{id}/edits` | | `{"locked": {path: value}}` |
 | `GET /layers/invoices/{id}/invoice.json` | | corrected invoice: `extraction`, `decision` (`pay`/`not_pay`), `reason`, `reason_codes`, `flags[]` (`code`, `rule`, `severity`, `message`, `fix`), `needs_human`, `corrections` (list of corrected paths), `evidence`, `payment` |
 | `GET /layers/invoices/{id}/facturx.pdf` | | `application/pdf` (PDF/A-3 + embedded XML); `409 {"detail": "..."}` when the VAT split needs a person |
+| `GET /layers/invoices/{id}/reconstructed.pdf` | | **the redrawn invoice** as PDF/A-3: a clean page drawn from the corrected values (supplier, buyer, every line when lines are reconciled, VAT per rate, totals) plus a Swiss QR bill payment part whose QR code is generated from the same values, with the Factur-X XML inside. `409 {"detail"}` when the data cannot make a valid Factur-X |
 | `GET /layers/ledger.csv?split=test` | | CSV, one row per invoice |
 | `POST /layers/invoices/{id}/approve` | `{"reviewer": "<name>"}` | simulated approval; `409` on a hard block |
 
@@ -66,7 +67,8 @@ Rules the backend enforces, so the UI must not fight them:
 3. **Revalidate.** After a saved edit, call `getCorrectedInvoice(id)` and show its `flags` and `decision` where the validation checks are shown today. When it returns, lift the "not revalidated" block in `ExportDialog` (`fieldEdits`) for that invoice. If the call fails, keep the block.
 4. **Factur-X button.** In `ExportDialog`, add "Download Factur-X (PDF/A-3)" next to JSON and XML. It fetches `facturxUrl(id)`, saves `facturx-<id>.pdf`, and on `409` shows the `detail`. Hide it when `API_BASE_URL` is empty (offline mode must still work).
 5. **Digital view.** `DigitalInvoice` already reads the edited fields. When `getCorrectedInvoice` is available, show a "Corrected by <reviewer>" note and mark the corrected fields (`corrections`). Do not add invoice lines yet; `map.ts` has none.
-6. **Docs.** Add a short entry to `CHANGELOG.md` and the new calls to `docs/api-contract.md`.
+6. **Reconstructed invoice in the UI.** Add a third view next to "Original" and "Digital": "Reconstructed PDF". It shows `reconstructed.pdf` for the invoice (an `<iframe>` or `<object>` on a blob URL from `fetch`, so a `409` can show its `detail` text instead) with a "Download PDF/A-3" button. Re-fetch it after every saved edit so the QR code, VAT and totals follow the corrections. Label it "Reconstructed from corrected data, not the original" (the page itself says so). Keep it hidden offline.
+7. **Docs.** Add a short entry to `CHANGELOG.md` and the new calls to `docs/api-contract.md`.
 
 ## 5. Rules for this repo
 - Offline first: with `VITE_API_BASE_URL` empty, the app must behave as it does now (mock data, no `/layers` calls).
@@ -76,6 +78,8 @@ Rules the backend enforces, so the UI must not fight them:
 - Before you push: `npm run lint`, `npm test`, `npm run build`.
 
 ## 6. Known gaps (not your job now)
-- The visible page of the PDF/A-3 is still the original image; only the embedded XML carries the corrections.
-- No invoice lines in the API yet, so `DigitalInvoice` says "See Original for line items".
+- `facturx.pdf` keeps the original page image (only its XML carries the corrections); `reconstructed.pdf` is the redrawn page. The redrawn page is a picture, so its text is not selectable; the data are in the XML.
+- Lines appear on the redrawn page and in the XML only when line items were extracted and reconcile with the totals (`run_layers --lines`); otherwise it says "Line items: see the original document" and shows VAT from the totals when they fit one Swiss rate.
+- The QR code is drawn only when the data make a valid Swiss QR bill (CH/LI IBAN, matching reference type); otherwise the page says why.
+- `/invoices/{id}` carries no invoice lines yet, so `DigitalInvoice` says "See Original for line items"; `reconstructed.pdf` has them when extracted.
 - The code freeze (11:00) has passed: treat this as demo work, not part of the submitted file.

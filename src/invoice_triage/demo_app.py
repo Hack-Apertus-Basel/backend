@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from invoice_triage.api import app as main_api
 from invoice_triage.decide.explain import explain
-from invoice_triage.export import ledger, pdfa3
+from invoice_triage.export import ledger, pdfa3, reconstruct
 from invoice_triage.export.invoice import HARD_BLOCKS, PaymentBlocked, approve_payment, build
 from invoice_triage.export.pain001 import DEBTOR
 from invoice_triage.local.store import CorrectionStore
@@ -109,6 +109,24 @@ def facturx_pdf(invoice_id: str) -> Response:
     try:
         data = pdfa3.build(_invoice(invoice_id), pdf.read_bytes(), DEBTOR)
     except ValueError as exc:  # e.g. the VAT split needs a human
+        raise HTTPException(409, str(exc)) from exc
+    return Response(data, media_type="application/pdf")
+
+
+def _lines(invoice_id: str) -> dict | None:
+    """Reconciled line items written by `run_layers --lines`, when there are any for this invoice."""
+    for path in main_api.OUT.glob(f"**/layers/invoices/{invoice_id}.json"):
+        return json.loads(path.read_text(encoding="utf-8")).get("lines")
+    return None
+
+
+@router.get("/invoices/{invoice_id}/reconstructed.pdf")
+def reconstructed_pdf(invoice_id: str) -> Response:
+    """The invoice redrawn from the corrected data (lines, VAT, Swiss QR bill) as PDF/A-3 with Factur-X XML."""
+    inv, lines = _invoice(invoice_id), _lines(invoice_id)
+    try:
+        data = pdfa3.build(inv, reconstruct.reconstruct(inv, DEBTOR, lines), DEBTOR, lines=lines)
+    except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     return Response(data, media_type="application/pdf")
 

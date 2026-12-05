@@ -8,7 +8,8 @@ Read these first, in order: CLAUDE.md, README.md, docs/api-contract.md, docs/pdf
 docs/pdfa3-connect.md is the spec for this job. Follow its section 4 (tasks) and section 5 (rules).
 
 Goal: when a reviewer edits an extracted field, send the edit to the backend, show the re-run flags,
-and let the clerk download a Factur-X PDF/A-3 whose embedded XML carries the corrected values.
+and let the clerk download a Factur-X PDF/A-3 whose embedded XML carries the corrected values, and see the invoice
+redrawn from those values (lines, VAT, Swiss QR bill) as a PDF.
 
 Work on the current branch `tomas`. Never commit to main. Do not push; show me the diff and the test results.
 Work in small steps and stop after each task to tell me what changed and what is next:
@@ -26,7 +27,11 @@ Work in small steps and stop after each task to tell me what changed and what is
    save facturx-<id>.pdf, and on HTTP 409 show the `detail` text. Hide the button when API_BASE_URL is empty.
 5. In DigitalInvoice (and the page that hosts it) show "Corrected by <reviewer>" and mark the fields listed in
    `corrections` from getCorrectedInvoice. Do not add invoice lines.
-6. Add a CHANGELOG.md entry and document the new calls in docs/api-contract.md.
+6. Add a third view "Reconstructed PDF" next to Original and Digital on the invoice page: fetch
+   GET /layers/invoices/{id}/reconstructed.pdf as a blob and show it in an iframe, with a "Download PDF/A-3" button;
+   on HTTP 409 show the `detail` text. Re-fetch after every saved edit. Label it "Reconstructed from corrected data,
+   not the original". Hidden when API_BASE_URL is empty.
+7. Add a CHANGELOG.md entry and document the new calls in docs/api-contract.md.
 
 Hard rules:
 - Offline mode must keep working: with VITE_API_BASE_URL empty there are no /layers calls and nothing changes.

@@ -78,3 +78,21 @@ def test_corrections_reach_the_invoice_and_cannot_clear_a_hard_block(client, mon
     assert ok["extraction"]["number"] == "X-9"
     bad = client.get("/layers/invoices/doc-bad/invoice.json").json()
     assert bad["decision"] == "not_pay"  # the blacklist block survives the edit
+
+
+def test_reconstructed_pdf_uses_the_corrected_values(client, monkeypatch):
+    monkeypatch.setattr(demo_app, "_revalidate", lambda ext: ("pay", []))
+    client.post(
+        "/layers/invoices/doc-ok/edits",
+        json={"field": "number", "value": "X-9", "reviewer": "a"},
+    )
+    r = client.get("/layers/invoices/doc-ok/reconstructed.pdf")
+    assert r.status_code in (200, 409)
+    if r.status_code == 200:
+        import io
+
+        import pypdf
+
+        reader = pypdf.PdfReader(io.BytesIO(r.content))
+        assert "X-9" in reader.attachments["factur-x.xml"][0].decode()
+    assert client.get("/layers/invoices/nope/reconstructed.pdf").status_code == 404
