@@ -123,6 +123,28 @@ def _amount_printed(value: float, text: str) -> bool:
     return re.search(re.escape(whole) + r"[.,]?[-—–]", flat) is not None
 
 
+# One printed amount with two decimals: 58'199.10, 58.199,10, 58 199.10, 58199.10. OCR often glues
+# neighbours ("58'199.104'714.13"); matching token by token still splits those correctly.
+_AMOUNT_RE = re.compile(
+    r"\d{1,3}(?:['’\u00a0 .]\d{3})+,\d{2}"  # 58.199,10 (decimal comma)
+    r"|\d{1,3}(?:['’\u00a0 ,]\d{3})+\.\d{2}"  # 58'199.10, 58,199.10 (decimal point)
+    r"|\d{1,3}(?:['’\u00a0 .,]\d{3})+[.,]\d{2}"  # 65.905.00 (OCR turned the comma into a dot)
+    r"|\d+[.,]\d{2}"  # 58199.10
+)
+
+
+def _amount_token_printed(value: float, text: str) -> bool:
+    """Whether the amount is printed as one number on the page.
+
+    Stricter than _amount_printed, which searches all digits of the page joined together, so a
+    misread like 58'799.10 can "match" across two neighbouring numbers ("...5879" + "910...").
+    """
+    cents = f"{value:.2f}".replace(".", "")
+    return any(
+        re.sub(r"\D", "", m.group()) == cents for m in _AMOUNT_RE.finditer(text.translate(_OCR_MAP))
+    )
+
+
 _LEGAL = [
     (re.compile(r"\bS\.[aà]\.? ?r\.?l\.?(?=$|\s)"), "S.à r.l."),
     (re.compile(r"(?<=\w)\s*S[aà]rl\b"), " Sàrl"),
@@ -512,6 +534,11 @@ def reconcile(
                 f"total {tot} not found on the page; another reading's printed {alts[0]} used"
             )
             ext["total"] = alts[0]
+        elif qr.get("amount") is not None and _amount_printed(qr["amount"], text):
+            # The amount due on the QR bill is printed on the page: that is the invoice's total,
+            # even when it leaves out the VAT (the model tends to add net + VAT itself).
+            notes.append(f"total {tot} not found on the page; QR-bill amount {qr['amount']} used")
+            ext["total"] = qr["amount"]
         else:
             notes.append(f"total {tot} not found on the page; set to null")
             ext["total"] = None
@@ -547,7 +574,7 @@ def reconcile(
     nv = prep.get("nv_text")
 
     def _both(v: float) -> bool:  # printed per the literal OCR and, when present, NVIDIA too
-        return _amount_printed(v, text) and (not nv or _amount_printed(v, nv))
+        return _amount_token_printed(v, text) and (not nv or _amount_token_printed(v, nv))
 
     checks["vat_amount"] = vat if vat is not None and _both(vat) else None
     checks["vat_lines"] = [
