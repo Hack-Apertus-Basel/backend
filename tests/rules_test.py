@@ -169,3 +169,65 @@ def test_issue_date_and_order_number():
     assert issue_date_fix("2025-10-02", text) is None
     assert _only_order_number("66732-3", "Lieferung Nr. 66732-3")
     assert not _only_order_number("0021/2025", "Rechnung Nr. 0021/2025")
+
+
+def test_unprinted_total_falls_back_to_the_printed_qr_amount():
+    from invoice_triage.normalise.reconcile import reconcile
+
+    ext = {
+        "number": "00038",
+        "issued_on": "2025-11-21",
+        "due_on": "2025-12-21",
+        "currency": "CHF",
+        "issuer": {"name": "Pedrazzini Service Sagl", "address": {}, "uid": "CHE-005.891.743"},
+        "subtotal": 30865.5,
+        "total": 33365.61,  # net + VAT, computed by the model; not printed
+        "payment": {"iban": None, "reference": None},
+    }
+    prep = {
+        "ocr_lines": [
+            [
+                "Invoice 00038",
+                "SUBTOTAL 30'865.50",
+                "VAT AT 8.10% 2'500.11",
+                "AMOUNT DUE CHF 30'865.50",
+            ]
+        ],
+        "qr_bill": {"amount": 30865.5},
+    }
+    out, notes = reconcile(ext, prep)
+    assert out["total"] == 30865.5
+    assert any("QR-bill amount" in n for n in notes)
+
+
+def test_net_above_the_total_is_a_line_not_the_net():
+    from invoice_triage.normalise.reconcile import reconcile
+    from invoice_triage.validate.rules import check_printed_arithmetic, check_vat_rate_impossible
+
+    ext = {
+        "number": "330031720612",
+        "issued_on": "2026-12-03",
+        "due_on": "2026-12-30",
+        "currency": "CHF",
+        "issuer": {"name": "Swisscom (Switzerland) Ltd", "address": {}, "uid": None},
+        "subtotal": 46.75,  # the 'Purchases' line, before credits
+        "total": 26.75,
+        "payment": {"iban": None, "reference": None},
+        "_checks": {"vat_amount": None, "vat_lines": [[0.0, 46.75, 0.0]]},
+    }
+    prep = {
+        "ocr_lines": [
+            [
+                "Subscriptions 23.75",
+                "Credits and discounts -43.75",
+                "Purchases 46.75",
+                "Invoice total incl. VAT in CHF 26.75",
+            ]
+        ],
+        "qr_bill": {"amount": 26.75},
+    }
+    out, _notes = reconcile(ext, prep)
+    assert out["subtotal"] is None and out["total"] == 26.75
+    assert out["_checks"]["vat_lines"] == []
+    assert not check_vat_rate_impossible(out, None)
+    assert not check_printed_arithmetic(out, None)

@@ -123,6 +123,28 @@ def _amount_printed(value: float, text: str) -> bool:
     return re.search(re.escape(whole) + r"[.,]?[-—–]", flat) is not None
 
 
+# One printed amount with two decimals: 58'199.10, 58.199,10, 58 199.10, 58199.10. OCR often glues
+# neighbours ("58'199.104'714.13"); matching token by token still splits those correctly.
+_AMOUNT_RE = re.compile(
+    r"\d{1,3}(?:['’\u00a0 .]\d{3})+,\d{2}"  # 58.199,10 (decimal comma)
+    r"|\d{1,3}(?:['’\u00a0 ,]\d{3})+\.\d{2}"  # 58'199.10, 58,199.10 (decimal point)
+    r"|\d{1,3}(?:['’\u00a0 .,]\d{3})+[.,]\d{2}"  # 65.905.00 (OCR turned the comma into a dot)
+    r"|\d+[.,]\d{2}"  # 58199.10
+)
+
+
+def _amount_token_printed(value: float, text: str) -> bool:
+    """Whether the amount is printed as one number on the page.
+
+    Stricter than _amount_printed, which searches all digits of the page joined together, so a
+    misread like 58'799.10 can "match" across two neighbouring numbers ("...5879" + "910...").
+    """
+    cents = f"{value:.2f}".replace(".", "")
+    return any(
+        re.sub(r"\D", "", m.group()) == cents for m in _AMOUNT_RE.finditer(text.translate(_OCR_MAP))
+    )
+
+
 _LEGAL = [
     (re.compile(r"\bS\.[aà]\.? ?r\.?l\.?(?=$|\s)"), "S.à r.l."),
     (re.compile(r"(?<=\w)\s*S[aà]rl\b"), " Sàrl"),
@@ -512,6 +534,11 @@ def reconcile(
                 f"total {tot} not found on the page; another reading's printed {alts[0]} used"
             )
             ext["total"] = alts[0]
+        elif qr.get("amount") is not None and _amount_printed(qr["amount"], text):
+            # The amount due on the QR bill is printed on the page: that is the invoice's total,
+            # even when it leaves out the VAT (the model tends to add net + VAT itself).
+            notes.append(f"total {tot} not found on the page; QR-bill amount {qr['amount']} used")
+            ext["total"] = qr["amount"]
         else:
             notes.append(f"total {tot} not found on the page; set to null")
             ext["total"] = None
@@ -531,6 +558,27 @@ def reconcile(
             notes.append(f"subtotal {sub} was one VAT base; printed net {total_bases} used")
             ext["subtotal"] = total_bases
 
+    # 5b. A net above the total is not the net: with credits or discounts the model copies a
+    #     positive line (Swisscom: purchases 46.75, credits -43.75, total 26.75). No train
+    #     invoice prints a net above its total. VAT lines with such a base go too.
+    sub = ext.get("subtotal")
+    tot = ext.get("total")
+    if (
+        isinstance(sub, int | float)
+        and isinstance(tot, int | float)
+        and tot >= 0
+        and sub > tot + 0.005
+    ):
+        notes.append(
+            f"subtotal {sub} is above the total {tot}, so it is a line, not the net; set to null"
+        )
+        ext["subtotal"] = None
+    if isinstance(tot, int | float) and tot >= 0:
+        kept = [x for x in lines if (_to_float(x[1]) or 0) <= tot + 0.005]
+        if len(kept) != len(lines):
+            notes.append("VAT lines with a base above the total dropped")
+            lines = kept
+
     # 6. Keep for the arithmetic rule (R12) only VAT figures that are really printed, so a value
     #    the model computed or hallucinated cannot refuse an invoice.
     vat = _to_float(checks.get("vat_amount"))
@@ -547,7 +595,7 @@ def reconcile(
     nv = prep.get("nv_text")
 
     def _both(v: float) -> bool:  # printed per the literal OCR and, when present, NVIDIA too
-        return _amount_printed(v, text) and (not nv or _amount_printed(v, nv))
+        return _amount_token_printed(v, text) and (not nv or _amount_token_printed(v, nv))
 
     checks["vat_amount"] = vat if vat is not None and _both(vat) else None
     checks["vat_lines"] = [
