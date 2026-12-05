@@ -198,3 +198,36 @@ def test_unprinted_total_falls_back_to_the_printed_qr_amount():
     out, notes = reconcile(ext, prep)
     assert out["total"] == 30865.5
     assert any("QR-bill amount" in n for n in notes)
+
+
+def test_net_above_the_total_is_a_line_not_the_net():
+    from invoice_triage.normalise.reconcile import reconcile
+    from invoice_triage.validate.rules import check_printed_arithmetic, check_vat_rate_impossible
+
+    ext = {
+        "number": "330031720612",
+        "issued_on": "2026-12-03",
+        "due_on": "2026-12-30",
+        "currency": "CHF",
+        "issuer": {"name": "Swisscom (Switzerland) Ltd", "address": {}, "uid": None},
+        "subtotal": 46.75,  # the 'Purchases' line, before credits
+        "total": 26.75,
+        "payment": {"iban": None, "reference": None},
+        "_checks": {"vat_amount": None, "vat_lines": [[0.0, 46.75, 0.0]]},
+    }
+    prep = {
+        "ocr_lines": [
+            [
+                "Subscriptions 23.75",
+                "Credits and discounts -43.75",
+                "Purchases 46.75",
+                "Invoice total incl. VAT in CHF 26.75",
+            ]
+        ],
+        "qr_bill": {"amount": 26.75},
+    }
+    out, _notes = reconcile(ext, prep)
+    assert out["subtotal"] is None and out["total"] == 26.75
+    assert out["_checks"]["vat_lines"] == []
+    assert not check_vat_rate_impossible(out, None)
+    assert not check_printed_arithmetic(out, None)

@@ -558,6 +558,27 @@ def reconcile(
             notes.append(f"subtotal {sub} was one VAT base; printed net {total_bases} used")
             ext["subtotal"] = total_bases
 
+    # 5b. A net above the total is not the net: with credits or discounts the model copies a
+    #     positive line (Swisscom: purchases 46.75, credits -43.75, total 26.75). No train
+    #     invoice prints a net above its total. VAT lines with such a base go too.
+    sub = ext.get("subtotal")
+    tot = ext.get("total")
+    if (
+        isinstance(sub, int | float)
+        and isinstance(tot, int | float)
+        and tot >= 0
+        and sub > tot + 0.005
+    ):
+        notes.append(
+            f"subtotal {sub} is above the total {tot}, so it is a line, not the net; set to null"
+        )
+        ext["subtotal"] = None
+    if isinstance(tot, int | float) and tot >= 0:
+        kept = [x for x in lines if (_to_float(x[1]) or 0) <= tot + 0.005]
+        if len(kept) != len(lines):
+            notes.append("VAT lines with a base above the total dropped")
+            lines = kept
+
     # 6. Keep for the arithmetic rule (R12) only VAT figures that are really printed, so a value
     #    the model computed or hallucinated cannot refuse an invoice.
     vat = _to_float(checks.get("vat_amount"))
