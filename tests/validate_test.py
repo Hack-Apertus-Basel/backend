@@ -42,3 +42,16 @@ def test_totals():
     assert totals_are_consistent(22855.0, 231.26, 23086.26) is True
     assert totals_are_consistent(22855.0, 231.26, 23100.0) is False
     assert totals_are_consistent(None, 231.26, 23086.26) is None
+
+
+def test_vat_guard_needs_the_amount_as_one_printed_number():
+    from invoice_triage.normalise.reconcile import _amount_printed, _amount_token_printed
+
+    page = "MWST-Satz Netto Steuer\n8.1 % 58'199.10 4'714.13\nArt 5879 Menge 910 Stk"
+    # The old check joins all digits, so a misread 58'799.10 "is printed" across two numbers.
+    assert _amount_printed(58799.10, page)
+    assert not _amount_token_printed(58799.10, page)
+    assert _amount_token_printed(58199.10, page)
+    assert _amount_token_printed(4714.13, "8.1%58'199.104'714.13")  # OCR glued neighbours
+    assert _amount_token_printed(58199.10, "Netto 58.199,10 EUR")
+    assert _amount_token_printed(58199.10, "Netto 58 199.10")
