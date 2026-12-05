@@ -288,10 +288,25 @@ _MONTHS = {
     )
     for i, m in enumerate(names.split())
 }
+# abbreviations ("18 Jan 2026", "3 févr. 2025", "Sept. 4, 2025"); every 3-letter prefix maps to one month
+_MONTHS |= {m[:3]: i for m, i in list(_MONTHS.items())}
+_MONTHS |= {
+    "sept": 9,
+    "janv": 1,
+    "févr": 2,
+    "fevr": 2,
+    "juil": 7,
+    "set": 9,
+    "mrz": 3,
+    "fev": 2,
+    "dez": 12,
+}
 _DATE_RE = re.compile(
     r"(?P<d>\d{1,2})[./](?P<m>\d{1,2})[./](?P<y>\d{4}|\d{2})\b"
     r"|(?P<Y>\d{4})-(?P<M>\d{2})-(?P<D>\d{2})"
     r"|(?P<dd>\d{1,2})\.?\s+(?P<mon>[A-Za-zäéûô]+)\s+(?P<yy>\d{4})"
+    r"|(?P<dd3>\d{1,2})(?:\.|er|st|nd|rd|th)?\s+(?P<mon3>[A-Za-zäéèûô]+)\.?,?\s+(?P<yy3>\d{4})"
+    r"|(?P<mon2>[A-Za-zäéèûô]+)\.?\s+(?P<dd2>\d{1,2})(?:st|nd|rd|th)?,\s+(?P<yy2>\d{4})"
 )
 _NOT_ISSUE = re.compile(
     r"liefer|delivery|dispatch|versand|order|bestell|auftrag|commande|livraison|consegna|ordine|"
@@ -315,6 +330,16 @@ def _dates(line: str) -> list[str]:
                 d, mo = int(m.group("d")), int(m.group("m"))
             elif m.group("Y"):
                 y, mo, d = int(m.group("Y")), int(m.group("M")), int(m.group("D"))
+            elif m.group("mon3"):
+                mo = _MONTHS.get(m.group("mon3").lower())
+                if not mo:
+                    continue
+                y, d = int(m.group("yy3")), int(m.group("dd3"))
+            elif m.group("mon2"):
+                mo = _MONTHS.get(m.group("mon2").lower())
+                if not mo:
+                    continue
+                y, d = int(m.group("yy2")), int(m.group("dd2"))
             else:
                 mo = _MONTHS.get(m.group("mon").lower())
                 if not mo:
@@ -378,6 +403,39 @@ def accent_spelling(value: str | None, nv_text: str | None) -> str | None:
             if skeleton(cand) == sk and cand != value and any(ord(c) > 127 for c in cand):
                 return cand
     return value
+
+
+_NET_WORDS = re.compile(
+    r"imponibil|netto|nettobetrag|exkl|excl|hors\s*tax|\bht\b|sub\s*-?total|zwischensumme|"
+    r"base\s+imposable|taxable|steuerbar|aliquota|steuersatz|mwst-?satz|taux|"
+    r"\d\s*\\?%",  # a VAT-table row ('0 %', Nemotron's LaTeX '0\\%') holds a base, not a total
+    re.IGNORECASE,
+)
+_TOTAL_WORDS = re.compile(
+    r"total|summe|gesamt|betrag|montant|importo|zu\s*zahlen|à\s*payer|a\s*payer|da\s*pagare|"
+    r"amount\s*due|balance\s*due|zahlbar|payable",
+    re.IGNORECASE,
+)
+
+
+def total_only_on_net_lines(total: float, texts: list[str]) -> bool:
+    """True when an amount is printed in EVERY reading, and every line that holds it is a net /
+    taxable-base line ('Imponibile 12'735.00', '0 % 12'735.00 0.00'). A total line, an amount-due
+    line or a bare unlabelled amount ('17'376.-', label on the line above) means: cannot tell -> False."""
+    from invoice_triage.eval.printed import (
+        is_printed,  # whole-token match, not digits glued across a line
+    )
+
+    for text in texts:
+        hits = [ln for ln in text.splitlines() if is_printed("total", total, ln)]
+        if not hits:
+            return False
+        for line in hits:
+            if not _NET_WORDS.search(line) or (
+                _TOTAL_WORDS.search(line) and not _NET_WORDS.search(line)
+            ):
+                return False
+    return True
 
 
 def reconcile(
@@ -578,6 +636,19 @@ def reconcile(
         if len(kept) != len(lines):
             notes.append("VAT lines with a base above the total dropped")
             lines = kept
+    # 5c. No total printed: the model copied the net into `total`. The amount appears only on net /
+    #     VAT-base lines in every reading, and no QR-bill amount confirms it -> total is not printed (R9).
+    tot, sub = ext.get("total"), ext.get("subtotal")
+    nv_all = prep.get("nv_text")
+    if (
+        tot is not None
+        and sub is not None
+        and abs(tot - sub) < 0.005
+        and qr.get("amount") is None
+        and total_only_on_net_lines(tot, [text] + ([nv_all] if nv_all else []))
+    ):
+        notes.append(f"total {tot} is printed only as the net / VAT base; no total printed")
+        ext["total"] = None
 
     # 6. Keep for the arithmetic rule (R12) only VAT figures that are really printed, so a value
     #    the model computed or hallucinated cannot refuse an invoice.
@@ -592,6 +663,27 @@ def reconcile(
         vat = round(sum(amounts), 2)  # the model copied one rate's VAT, not the VAT total
         if not _amount_printed(vat, text):
             vat = None
+
+    # A line carrying the VAT TOTAL instead of its own VAT (8.1 % of 1101.80 shown as 91.43 = 89.25 + 2.18):
+    # when that amount equals sum(rate x base) over all lines, it is the VAT total, not a wrong line.
+    def _rate(x):
+        r = _to_float(x[0])
+        return None if r is None else (r * 100 if r < 1 else r)
+
+    if len(lines) > 1 and all(_rate(x) is not None and _to_float(x[1]) is not None for x in lines):
+        computed = round(sum(_to_float(x[1]) * _rate(x) / 100 for x in lines), 2)
+        for x in list(lines):
+            amt = _to_float(x[2])
+            if (
+                amt is not None
+                and abs(amt - computed) <= 0.02
+                and abs(_to_float(x[1]) * _rate(x) / 100 - amt) > 0.05
+            ):
+                notes.append(
+                    f"VAT total {amt} was put on the {_rate(x)} % line; used as the VAT total"
+                )
+                vat = vat if vat is not None else amt
+                lines = [y for y in lines if y is not x]
     nv = prep.get("nv_text")
 
     def _both(v: float) -> bool:  # printed per the literal OCR and, when present, NVIDIA too

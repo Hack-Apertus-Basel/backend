@@ -45,3 +45,13 @@ def test_report_counts_and_ids():
     assert r["total"]["ids_not_found"] == ["b"]
     assert r["total"]["not_found_rate"] == 0.5
     assert r["payment.iban"]["filled"] == 1 and r["payment.iban"]["not_found"] == 0
+
+
+def test_month_name_dates():
+    assert is_printed("issued_on", "2026-01-18", "Sligo, 18 Jan 2026") is True
+    assert is_printed("issued_on", "2025-07-23", "Belegdatum: 23. Juli 2025") is True
+    assert is_printed("due_on", "2024-10-30", "Scadenza 30 ottobre 2024") is True
+    assert is_printed("due_on", "2025-02-01", "Échéance 1er février 2025") is True
+    assert is_printed("due_on", "2026-02-20", "PAY BY 20 February 2026") is True
+    assert is_printed("due_on", "2026-02-20", "PAY BY 21 February 2026") is False
+    assert is_printed("due_on", "2026-02-02", "12 February 2026") is False

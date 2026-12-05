@@ -112,3 +112,22 @@ def test_scoring_path_never_imports_the_correction_store():
             ):
                 offenders.append(str(path))
     assert offenders == []
+
+
+def test_injection_classifier_never_reaches_the_submission():
+    """The prompt-injection classifier is a review flag in local/ only: no other module names the model,
+    reads its scores (ocr/guard/...) or uses the hold threshold, so submission.csv is the same with it on or off."""
+    offenders = []
+    for path in SRC.rglob("*.py"):
+        if "local" in path.parts:
+            continue
+        text = path.read_text(encoding="utf-8")
+        for needle in (
+            "deberta-v3-base-prompt-injection",
+            "ocr/guard",
+            "GUARD_HOLD",
+            "guard_score",
+        ):
+            if needle in text:
+                offenders.append(f"{path}: {needle}")
+    assert offenders == []
