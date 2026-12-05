@@ -431,3 +431,45 @@ def categories() -> dict:
         "names": CATEGORY_NAMES,
         "period": built["period"],
     }
+
+
+# ---------- supplier behaviour and "worth a look" signals (never change the decision) ----------
+from invoice_triage.enrich import behaviour
+
+
+def _prep_text(invoice_id: str) -> str:
+    p = DATA / "cache" / "prepare" / f"{invoice_id}.json"
+    return ocr_text(json.loads(p.read_text(encoding="utf-8"))) if p.exists() else ""
+
+
+@app.get("/vendors/{vendor_id}/behaviour")
+def vendor_behaviour(vendor_id: str) -> dict:
+    _, e = _vendor(vendor_id)
+    return behaviour.profile(e)
+
+
+@app.get("/invoices/{invoice_id}/watch")
+def invoice_watch(invoice_id: str) -> dict:
+    path = _audit_path(invoice_id)
+    if path is None:
+        raise HTTPException(404, "unknown invoice")
+    audit = json.loads(path.read_text(encoding="utf-8"))
+    book = _book()
+    e = next(
+        (v for v in book.build()["vendors"] if any(i["id"] == invoice_id for i in v["invoices"])),
+        None,
+    )
+    if e is None:
+        return {"vendor_id": None, "vendor_name": None, "signals": [], "profile": None}
+    ext = audit.get("extraction") or {}
+    inv = {
+        "id": invoice_id,
+        **{k: ext.get(k) for k in ("number", "issued_on", "due_on", "total", "currency")},
+    }
+    cat = book.invoice_category(audit)["category"]
+    return {
+        "vendor_id": e["id"],
+        "vendor_name": e.get("display_name") or e.get("name"),
+        "signals": behaviour.signals(inv, e, _prep_text(invoice_id), cat),
+        "profile": behaviour.profile(e),
+    }

@@ -146,3 +146,65 @@ def test_customer_vat_reads_labels_and_skips_the_supplier():
         "value": None,
         "ours": None,
     }
+
+
+def _vendor_with_history():
+    paid = [
+        {
+            "invoice_number": f"2025-00{n:02d}",
+            "issued_on": f"2025-{m:02d}-01",
+            "total": t,
+            "currency": "CHF",
+            "paid_on": f"2025-{m:02d}-28",
+        }
+        for n, m, t in [(10, 1, 1850), (11, 2, 2100), (12, 3, 1980), (13, 4, 2240), (14, 5, 2050)]
+    ]
+    return {"paid": paid, "invoices": [], "iban": "CH9300762011623852957", "ibans_seen": set()}
+
+
+def test_behaviour_profile_learns_usual_amount_and_rhythm():
+    from invoice_triage.enrich.behaviour import profile
+
+    p = profile(_vendor_with_history())
+    assert p["median"] == 2050 and p["low"] == 1850 and p["high"] == 2240
+    assert 28 <= p["interval_days"] <= 31 and p["pay_days"] == 27
+
+
+def test_behaviour_signals_flag_unusual_invoices_only():
+    from invoice_triage.enrich.behaviour import signals
+
+    e = _vendor_with_history()
+    usual = {
+        "id": "x",
+        "number": "2025-0015",
+        "issued_on": "2025-06-01",
+        "due_on": "2025-07-01",
+        "total": 2000.0,
+        "currency": "CHF",
+    }
+    assert signals(usual, e) == []
+    odd = {**usual, "total": 28000.0, "due_on": "2025-05-09", "issued_on": "2025-05-06"}
+    codes = {s["code"] for s in signals(odd, e)}
+    assert {"amount_high", "urgent", "frequency"} <= codes
+    near = {**usual, "number": "2025-0O14", "total": 2050.0, "issued_on": "2025-05-02"}
+    assert "near_duplicate" in {s["code"] for s in signals(near, e)}
+    assert "urgent" in {s["code"] for s in signals(usual, e, "Bitte SOFORT bezahlen")}
+
+
+def test_behaviour_flags_split_invoices(monkeypatch):
+    from invoice_triage.enrich.behaviour import signals
+
+    monkeypatch.setenv("APPROVAL_LIMIT", "5000")
+    e = _vendor_with_history()
+    e["invoices"] = [
+        {"id": "a", "number": "A1", "issued_on": "2025-06-02", "total": 3000.0, "currency": "CHF"}
+    ]
+    inv = {
+        "id": "b",
+        "number": "A2",
+        "issued_on": "2025-06-03",
+        "due_on": "2025-07-03",
+        "total": 2500.0,
+        "currency": "CHF",
+    }
+    assert "split" in {s["code"] for s in signals(inv, e)}
