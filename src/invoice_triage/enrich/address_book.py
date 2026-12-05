@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
+from invoice_triage.decide.rating import auto_pay_confidence, invoice_rating
 from invoice_triage.enrich.categories import GROUP, NAMES, categorise
 from invoice_triage.enrich.zefix import name_key, uid_digits
 
@@ -215,6 +216,8 @@ class AddressBook:
                     "issued_on": ext.get("issued_on"),
                     "total": ext.get("total"),
                     "currency": ext.get("currency"),
+                    "rating": invoice_rating(a),
+                    "auto_pay_confidence": auto_pay_confidence(a),
                     "disposition": (last_review or {}).get("disposition") or a.get("disposition"),
                     "decided_by": (last_review or {}).get("by") if last_review else "paytime",
                     "flag_codes": [f["code"] for f in a.get("flags") or []],

@@ -26,6 +26,7 @@ from fastapi.responses import Response
 from PIL import Image
 from pydantic import BaseModel
 
+from invoice_triage.decide.rating import auto_pay_confidence, invoice_rating
 from invoice_triage.enrich.customer import customer_vat
 from invoice_triage.ingest.render import render_pages
 from invoice_triage.normalise.reconcile import ocr_text
@@ -171,6 +172,8 @@ def _result(audit: dict, request: Request | None = None) -> dict:
         "evidence": _evidence(invoice_id, audit.get("extraction") or {}, audit.get("qr_bill")),
         "flags": audit.get("flags") or [],
         "disposition": audit.get("disposition"),
+        "rating": invoice_rating(audit),
+        "auto_pay_confidence": auto_pay_confidence(audit),
         "reason": audit.get("reason"),
         "models": audit.get("models") or [],
         "notes": audit.get("notes") or [],
@@ -198,6 +201,8 @@ def list_invoices(split: str | None = None) -> list[dict]:
                     "id": a["id"],
                     "issuer_name": ((a.get("extraction") or {}).get("issuer") or {}).get("name"),
                     "disposition": a.get("disposition"),
+                    "rating": invoice_rating(a),
+                    "auto_pay_confidence": auto_pay_confidence(a),
                     "flag_count": len(a.get("flags") or []),
                     "flag_codes": [f["code"] for f in a.get("flags") or []],
                     "due_on": (a.get("extraction") or {}).get("due_on"),
